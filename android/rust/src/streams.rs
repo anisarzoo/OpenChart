@@ -170,6 +170,36 @@ impl StreamManager {
             st.status.clone(),
         ))
     }
+
+    /// Merges older historical candles into the active live series and returns `(merged, added_count)`.
+    pub fn prepend_history(
+        &self,
+        source: DataSource,
+        symbol: &str,
+        timeframe: Timeframe,
+        older: Vec<Kline>,
+    ) -> Option<(Vec<Kline>, usize)> {
+        let mut guard = lock(&self.state);
+        let st = guard.as_mut()?;
+        if st.source != source || st.symbol != symbol || st.timeframe != timeframe {
+            return None;
+        }
+        let earliest = st.candles.first().map(|c| c.open_time).unwrap_or(i64::MAX);
+        let mut fresh_prefix: Vec<Kline> = older
+            .into_iter()
+            .filter(|k| k.open_time < earliest)
+            .collect();
+        fresh_prefix.sort_by_key(|k| k.open_time);
+        fresh_prefix.dedup_by_key(|k| k.open_time);
+        let added = fresh_prefix.len();
+        if added > 0 {
+            let mut merged = fresh_prefix;
+            merged.extend(st.candles.iter().cloned());
+            st.candles = merged;
+            st.revision = st.revision.saturating_add(1);
+        }
+        Some((st.candles.clone(), added))
+    }
 }
 
 fn connect_session(session: &Session) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, String> {

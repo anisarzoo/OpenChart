@@ -20,7 +20,23 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use streams::StreamManager;
+
+fn current_indicator_params() -> &'static Mutex<indicators::IndicatorParams> {
+    static PARAMS: OnceLock<Mutex<indicators::IndicatorParams>> = OnceLock::new();
+    PARAMS.get_or_init(|| Mutex::new(indicators::IndicatorParams::default()))
+}
+
+struct SparklineCacheEntry {
+    fetched_at: Instant,
+    closes: Vec<f64>,
+}
+
+fn sparkline_cache() -> &'static Mutex<HashMap<String, SparklineCacheEntry>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, SparklineCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -387,6 +403,19 @@ pub(crate) fn analyze_chart(
     timeframe_str: &str,
     limit: usize,
 ) -> Result<ChartAnalysisDto, String> {
+    analyze_chart_with_params(source_slug, symbol, timeframe_str, limit, indicators::IndicatorParams::default())
+}
+
+pub(crate) fn analyze_chart_with_params(
+    source_slug: &str,
+    symbol: &str,
+    timeframe_str: &str,
+    limit: usize,
+    params: indicators::IndicatorParams,
+) -> Result<ChartAnalysisDto, String> {
+    let params = params.sanitized();
+    *lock(current_indicator_params()) = params.clone();
+
     let source = parse_source(source_slug)?;
     let tf = Timeframe::parse(timeframe_str).map_err(|e| e.to_string())?;
     let engine = Engine::global();
@@ -395,7 +424,7 @@ pub(crate) fn analyze_chart(
     let listing = instrument.listing();
     let venue = engine.venues.venue(source);
 
-    let limit = limit.clamp(60, 500);
+    let limit = limit.clamp(60, 1000);
     let req = CandleRequest {
         symbol: &venue_symbol,
         timeframe: tf,
@@ -425,7 +454,7 @@ pub(crate) fn analyze_chart(
         })
         .unwrap_or_default();
 
-    let bundle = indicators::compute_all(&candles);
+    let bundle = indicators::compute_all_with_params(&candles, &params);
     let canonical = instrument.canonical_symbol();
     let base_asset = source.base_asset(&canonical);
     let quote_asset = source.quote_asset(&canonical);
@@ -474,7 +503,7 @@ fn cadence_for(tf: Timeframe) -> Cadence {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeInit(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeInit(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jstring {
@@ -485,7 +514,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeInit(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeListVenues(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeListVenues(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jstring {
@@ -493,7 +522,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeListVenu
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeSearchSymbols(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeSearchSymbols(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     source: JString<'_>,
@@ -510,7 +539,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeSearchSy
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeFetchTrending(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeFetchTrending(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     limit: jint,
@@ -522,7 +551,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeFetchTre
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeAnalyzeChart(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeAnalyzeChart(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     source: JString<'_>,
@@ -542,7 +571,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeAnalyzeC
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativePriceMarks(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativePriceMarks(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     top: jdouble,
@@ -600,7 +629,7 @@ fn cached_time_axis() -> &'static Mutex<Option<CachedTimeAxis>> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeTimeLabels(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeTimeLabels(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     times_sec_json: JString<'_>,
@@ -663,7 +692,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeTimeLabe
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativePollLive(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativePollLive(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jstring {
@@ -687,7 +716,8 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativePollLive
                 indicators: None,
             });
         }
-        let bundle = indicators::compute_all(&candles);
+        let params = lock(current_indicator_params()).clone();
+        let bundle = indicators::compute_all_with_params(&candles, &params);
         ok_json(LivePollDto {
             changed: true,
             mode,
@@ -699,7 +729,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativePollLive
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeStopStream(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeStopStream(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jstring {
@@ -830,8 +860,178 @@ fn fetch_watchlist_quotes(items: Vec<QuoteQueryItem>) -> Vec<WatchlistQuoteDto> 
     out
 }
 
+#[derive(Serialize)]
+struct OlderBarsDto {
+    added_count: usize,
+    has_more: bool,
+    candles: Vec<CandleDto>,
+    indicators: indicators::IndicatorBundle,
+}
+
+#[derive(Serialize)]
+struct SparklineDto {
+    source_slug: String,
+    symbol: String,
+    closes: Vec<f64>,
+}
+
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeFetchWatchlistQuotes(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeAnalyzeChartWithParams(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    source: JString<'_>,
+    symbol: JString<'_>,
+    timeframe: JString<'_>,
+    limit: jint,
+    params_json: JString<'_>,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let src = read_str(env, &source);
+        let sym = read_str(env, &symbol);
+        let tf = read_str(env, &timeframe);
+        let p_raw = read_str(env, &params_json);
+        let params: indicators::IndicatorParams = serde_json::from_str(&p_raw).unwrap_or_default();
+        match analyze_chart_with_params(&src, &sym, &tf, limit.max(60) as usize, params) {
+            Ok(res) => ok_json(res),
+            Err(e) => err_json(&e),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeLoadOlderBars(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    source: JString<'_>,
+    symbol: JString<'_>,
+    timeframe: JString<'_>,
+    before_ms: jni::sys::jlong,
+    count: jint,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let src_str = read_str(env, &source);
+        let sym = read_str(env, &symbol);
+        let tf_str = read_str(env, &timeframe);
+        let Ok(src) = parse_source(&src_str) else {
+            return err_json("unknown venue");
+        };
+        let Ok(tf) = Timeframe::parse(&tf_str) else {
+            return err_json("invalid timeframe");
+        };
+        let max = count.clamp(50, 500) as usize;
+        let instrument = InstrumentId::new(src, &sym);
+        let venue_symbol = instrument.venue_symbol();
+        let canonical = instrument.canonical_symbol();
+        let venue = Engine::global().venues.venue(src);
+        let end_ms = before_ms.saturating_sub(1).max(0);
+        let req = CandleRequest::between(&venue_symbol, tf, 0, end_ms, max);
+        let older = match venue.candles().fetch(&req).map(normalize) {
+            Ok(v) => v,
+            Err(e) => return err_json(&format!("{:?}", e.kind)),
+        };
+        let fetched_len = older.len();
+        let Some((merged, added_count)) = StreamManager::global().prepend_history(src, &canonical, tf, older) else {
+            return err_json("active chart changed");
+        };
+        let params = lock(current_indicator_params()).clone();
+        let bundle = indicators::compute_all_with_params(&merged, &params);
+        ok_json(OlderBarsDto {
+            added_count,
+            has_more: added_count > 0 && fetched_len >= max.saturating_sub(5),
+            candles: merged.iter().map(kline_to_dto).collect(),
+            indicators: bundle,
+        })
+    })
+}
+
+fn fetch_sparklines(items: Vec<QuoteQueryItem>) -> Vec<SparklineDto> {
+    let engine = Engine::global();
+    let ttl = Duration::from_secs(300);
+    let mut cached_out = Vec::new();
+    let mut to_fetch = Vec::new();
+
+    {
+        let cache = lock(sparkline_cache());
+        for item in items {
+            let key = format!("{}:{}", item.source_slug.to_ascii_uppercase(), item.symbol.to_ascii_uppercase());
+            if let Some(entry) = cache.get(&key)
+                && entry.fetched_at.elapsed() < ttl
+            {
+                cached_out.push(SparklineDto {
+                    source_slug: item.source_slug,
+                    symbol: item.symbol,
+                    closes: entry.closes.clone(),
+                });
+            } else {
+                to_fetch.push(item);
+            }
+        }
+    }
+
+    if !to_fetch.is_empty() {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = to_fetch
+                .into_iter()
+                .map(|item| {
+                    scope.spawn(move || {
+                        let Ok(src) = parse_source(&item.source_slug) else { return None };
+                        let vs = VenueSymbol::new(src, &item.symbol);
+                        let tf = if matches!(src, DataSource::Yahoo | DataSource::Alpaca | DataSource::Tiingo) {
+                            Timeframe::DAY_1
+                        } else {
+                            Timeframe::HOUR_1
+                        };
+                        let bars = engine
+                            .venues
+                            .venue(src)
+                            .candles()
+                            .fetch(&CandleRequest::latest(&vs, tf, 24))
+                            .ok()
+                            .map(normalize)?;
+                        let closes: Vec<f64> = bars.iter().map(|b| b.close).filter(|v| v.is_finite()).collect();
+                        if closes.len() < 4 {
+                            return None;
+                        }
+                        Some((item, closes))
+                    })
+                })
+                .collect();
+
+            let mut cache = lock(sparkline_cache());
+            for h in handles {
+                if let Ok(Some((item, closes))) = h.join() {
+                    let key = format!("{}:{}", item.source_slug.to_ascii_uppercase(), item.symbol.to_ascii_uppercase());
+                    cache.insert(key, SparklineCacheEntry { fetched_at: Instant::now(), closes: closes.clone() });
+                    cached_out.push(SparklineDto {
+                        source_slug: item.source_slug,
+                        symbol: item.symbol,
+                        closes,
+                    });
+                }
+            }
+        });
+    }
+    cached_out
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeFetchSparklines(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    items_json: JString<'_>,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let raw = read_str(env, &items_json);
+        let items: Vec<QuoteQueryItem> = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => return err_json(&format!("bad sparkline json: {e}")),
+        };
+        ok_json(fetch_sparklines(items))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeFetchWatchlistQuotes(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     items_json: JString<'_>,
@@ -847,7 +1047,7 @@ pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeFetchWat
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_degenview_android_data_RustBridge_nativeSetApiKey(
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeSetApiKey(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     provider: JString<'_>,
@@ -885,7 +1085,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lists_all_23_degenview_venues() {
+    fn lists_all_venues() {
         let venues = list_venues();
         assert_eq!(venues.len(), DataSource::ALL.len());
         assert!(venues.iter().any(|v| v.slug == "BINANCE" && v.streams_live));

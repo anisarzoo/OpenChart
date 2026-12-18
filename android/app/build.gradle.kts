@@ -4,21 +4,46 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+val releaseKeystorePath: String? = System.getenv("OPENCHART_KEYSTORE_PATH")
+val releaseKeystorePassword: String? = System.getenv("OPENCHART_KEYSTORE_PASSWORD")
+val releaseKeyAlias: String? = System.getenv("OPENCHART_KEY_ALIAS")
+val releaseKeyPassword: String? = System.getenv("OPENCHART_KEY_PASSWORD")
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+  !releaseKeystorePassword.isNullOrBlank() &&
+  !releaseKeyAlias.isNullOrBlank() &&
+  !releaseKeyPassword.isNullOrBlank() &&
+  file(releaseKeystorePath).isFile
+
 android {
-  namespace = "app.degenview.android"
+  namespace = "app.openchart.android"
   compileSdk = 36
   defaultConfig {
-    applicationId = "app.degenview.android"
+    applicationId = "app.openchart.android"
     minSdk = 26
     targetSdk = 36
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.0.0"
+  }
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = file(releaseKeystorePath!!)
+        storePassword = releaseKeystorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
+    }
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
   }
   compileOptions {

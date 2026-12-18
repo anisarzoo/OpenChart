@@ -1,0 +1,1015 @@
+package app.openchart.android.ui.main
+
+import android.app.Application
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.openchart.android.data.AlertNotifier
+import app.openchart.android.data.AppTab
+import app.openchart.android.data.AppThemeMode
+import app.openchart.android.data.BackupCodec
+import app.openchart.android.data.ChartAnalysis
+import app.openchart.android.data.ChartDrawing
+import app.openchart.android.data.ChartPoint
+import app.openchart.android.data.DrawToolType
+import app.openchart.android.data.DrawingPreferences
+import app.openchart.android.data.DrawingStylePreset
+import app.openchart.android.data.IndicatorParams
+import app.openchart.android.data.IndicatorSettings
+import app.openchart.android.data.MagnetMode
+import app.openchart.android.data.OpenChartBackup
+import app.openchart.android.data.PriceAlert
+import app.openchart.android.data.PriceAlertEvaluator
+import app.openchart.android.data.RustBridge
+import app.openchart.android.data.SearchHit
+import app.openchart.android.data.TabBackStack
+import app.openchart.android.data.WatchlistEntry
+import app.openchart.android.data.WatchlistList
+import app.openchart.android.data.WatchlistQuote
+import app.openchart.android.data.WatchlistSort
+import app.openchart.android.data.WatchlistStore
+import app.openchart.android.ui.chart.Formatters
+import app.openchart.android.ui.sheets.DRAW_COLOR_PALETTE
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+@Immutable
+data class MainUiState(
+    val activeTab: AppTab = AppTab.CHART,
+    val tabBackStack: List<AppTab> = emptyList(),
+    val showConsensusScreen: Boolean = false,
+    val sourceSlug: String = "BINANCE",
+    val symbol: String = "DOTUSDT.P",
+    val timeframe: String = "4h",
+    val analysis: ChartAnalysis? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val liveMode: String = "connecting",
+    val liveStatus: String = "connecting",
+    val lists: List<WatchlistList> = WatchlistStore.DEFAULT_LISTS,
+    val selectedListId: String = WatchlistStore.DEFAULT_LISTS.first().id,
+    val quotes: Map<String, WatchlistQuote> = emptyMap(),
+    val quotesRefreshing: Boolean = false,
+    val settings: IndicatorSettings = IndicatorSettings(),
+    val crosshairLocked: Boolean = false,
+    val activeTool: DrawToolType = DrawToolType.NONE,
+    val activeDrawColor: Long = DRAW_COLOR_PALETTE.first(),
+    val drawingPrefs: DrawingPreferences = DrawingPreferences(),
+    val pendingPoints: List<ChartPoint> = emptyList(),
+    val selectedDrawingId: String? = null,
+    val drawings: List<ChartDrawing> = emptyList(),
+    val canUndoDrawing: Boolean = false,
+    val canRedoDrawing: Boolean = false,
+    val zoomInCount: Int = 0,
+    val zoomOutCount: Int = 0,
+    val resetViewCount: Int = 0,
+    val searchQuery: String = "",
+    val searchFilter: String = "ALL",
+    val searchHits: List<SearchHit> = emptyList(),
+    val searchLoading: Boolean = false,
+    val searchError: String? = null,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val watchlistSort: WatchlistSort = WatchlistSort.CUSTOM,
+    val sparklines: Map<String, List<Double>> = emptyMap(),
+    val olderBarsLoading: Boolean = false,
+    val hasMoreHistory: Boolean = true,
+    val isFullscreen: Boolean = false,
+    val toolStyleDefaults: Map<DrawToolType, DrawingStylePreset> = emptyMap(),
+    val priceAlerts: List<PriceAlert> = emptyList(),
+    val activeAlertBanner: String? = null,
+    val backupStatus: String? = null,
+) {
+    val activeMarketKey: String get() = "$sourceSlug:${symbol.uppercase()}"
+    val canNavigateBack: Boolean
+        get() = showConsensusScreen ||
+            isFullscreen ||
+            (activeTab == AppTab.CHART && (activeTool != DrawToolType.NONE || selectedDrawingId != null || crosshairLocked)) ||
+            tabBackStack.isNotEmpty() ||
+            activeTab != AppTab.CHART
+}
+
+class MainScreenViewModel(application: Application) : AndroidViewModel(application) {
+    private val store = WatchlistStore(application)
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private val drawingUndoStack = ArrayDeque<List<ChartDrawing>>()
+    private val drawingRedoStack = ArrayDeque<List<ChartDrawing>>()
+    private var preDragDrawingsSnapshot: List<ChartDrawing>? = null
+
+    private var chartJob: Job? = null
+    private var livePollJob: Job? = null
+    private var searchJob: Job? = null
+    private var quotesJob: Job? = null
+    private var olderJob: Job? = null
+    private var sparklinesJob: Job? = null
+
+    init {
+        val (savedSource, savedSymbol, savedTf) = store.loadActiveSelection()
+        val lists = store.loadLists()
+        val selectedListId = store.loadSelectedListId().let { savedId ->
+            if (savedId == "FLAGGED" || lists.any { it.id == savedId }) savedId else lists.first().id
+        }
+        val settings = store.loadIndicatorSettings()
+        val drawingPrefs = store.loadDrawingPrefs()
+        val themeMode = store.loadThemeMode()
+        val watchlistSort = store.loadWatchlistSort()
+        val priceAlerts = store.loadPriceAlerts()
+        val toolStyles = store.loadToolStyles()
+        val initialKey = "$savedSource:${savedSymbol.uppercase()}"
+        val initialDrawings = store.loadDrawings(initialKey)
+
+        _uiState.update {
+            it.copy(
+                sourceSlug = savedSource,
+                symbol = savedSymbol,
+                timeframe = savedTf,
+                lists = lists,
+                selectedListId = selectedListId,
+                settings = settings,
+                drawingPrefs = drawingPrefs,
+                themeMode = themeMode,
+                watchlistSort = watchlistSort,
+                priceAlerts = priceAlerts,
+                toolStyleDefaults = toolStyles,
+                drawings = initialDrawings,
+            )
+        }
+
+        viewModelScope.launch {
+            RustBridge.initEngine()
+            for (provider in listOf("cmc", "tiingo", "alpaca", "oanda")) {
+                val (a, b) = store.loadApiKey(provider)
+                if (a.isNotBlank()) {
+                    RustBridge.setApiKey(provider, a, b)
+                }
+            }
+            loadChart(savedSource, savedSymbol, savedTf)
+            refreshQuotes()
+            startLivePolling()
+            startWatchlistQuoteLoop()
+        }
+    }
+
+    fun selectTab(tab: AppTab) {
+        _uiState.update { st ->
+            val (nextTab, nextStack) = TabBackStack.pushTab(st.activeTab, st.tabBackStack, tab)
+            st.copy(
+                activeTab = nextTab,
+                tabBackStack = nextStack,
+                showConsensusScreen = false,
+            )
+        }
+        if (tab == AppTab.WATCHLIST) {
+            refreshQuotes(silent = _uiState.value.quotes.isNotEmpty())
+        } else if (tab == AppTab.EXPLORE) {
+            openSearchSheet()
+        }
+    }
+
+    fun openConsensusScreen() {
+        _uiState.update { it.copy(showConsensusScreen = true) }
+    }
+
+    fun closeConsensusScreen() {
+        _uiState.update { it.copy(showConsensusScreen = false) }
+    }
+
+    fun handleBackPress(): Boolean {
+        val st = _uiState.value
+        if (st.showConsensusScreen) {
+            _uiState.update { it.copy(showConsensusScreen = false) }
+            return true
+        }
+        if (st.isFullscreen) {
+            _uiState.update { it.copy(isFullscreen = false) }
+            return true
+        }
+        if (st.activeTab == AppTab.CHART) {
+            if (st.activeTool != DrawToolType.NONE) {
+                _uiState.update { it.copy(activeTool = DrawToolType.NONE, pendingPoints = emptyList()) }
+                return true
+            }
+            if (st.selectedDrawingId != null) {
+                _uiState.update { it.copy(selectedDrawingId = null) }
+                return true
+            }
+            if (st.crosshairLocked) {
+                _uiState.update { it.copy(crosshairLocked = false) }
+                return true
+            }
+        }
+        val popped = TabBackStack.popBack(st.activeTab, st.tabBackStack) ?: return false
+        _uiState.update { it.copy(activeTab = popped.first, tabBackStack = popped.second) }
+        if (popped.first == AppTab.WATCHLIST) {
+            refreshQuotes(silent = _uiState.value.quotes.isNotEmpty())
+        }
+        return true
+    }
+
+    fun selectMarket(sourceSlug: String, symbol: String, switchToChart: Boolean = true) {
+        val tf = _uiState.value.timeframe
+        if (switchToChart) {
+            _uiState.update { st ->
+                val (nextTab, nextStack) = TabBackStack.navigateToMarket(st.activeTab, st.tabBackStack)
+                st.copy(
+                    activeTab = nextTab,
+                    tabBackStack = nextStack,
+                    showConsensusScreen = false,
+                )
+            }
+        }
+        loadChart(sourceSlug, symbol, tf)
+    }
+
+    fun selectTimeframe(timeframe: String) {
+        val current = _uiState.value
+        if (current.timeframe == timeframe && current.analysis != null) return
+        loadChart(current.sourceSlug, current.symbol, timeframe)
+    }
+
+    fun retry() {
+        val s = _uiState.value
+        loadChart(s.sourceSlug, s.symbol, s.timeframe)
+    }
+
+    fun toggleCrosshair() {
+        _uiState.update {
+            it.copy(
+                crosshairLocked = !it.crosshairLocked,
+                activeTool = DrawToolType.NONE,
+                pendingPoints = emptyList(),
+                selectedDrawingId = null,
+            )
+        }
+    }
+
+    fun toggleLegendCollapse() {
+        val next = _uiState.value.settings.let { it.copy(collapseChartLegend = !it.collapseChartLegend) }
+        updateIndicatorSettings(next)
+    }
+
+    fun updateIndicatorSettings(settings: IndicatorSettings) {
+        store.saveIndicatorSettings(settings)
+        _uiState.update { it.copy(settings = settings) }
+    }
+
+    fun applyIndicatorParams(params: IndicatorParams) {
+        val next = _uiState.value.settings.copy(params = params)
+        store.saveIndicatorSettings(next)
+        _uiState.update { it.copy(settings = next) }
+        val st = _uiState.value
+        loadChart(st.sourceSlug, st.symbol, st.timeframe)
+    }
+
+    fun toggleFullscreen() {
+        _uiState.update { it.copy(isFullscreen = !it.isFullscreen) }
+    }
+
+    fun loadOlderHistory() {
+        val st = _uiState.value
+        val analysis = st.analysis ?: return
+        val earliestMs = analysis.candles.firstOrNull()?.openTime ?: return
+        if (st.olderBarsLoading || !st.hasMoreHistory || olderJob?.isActive == true) return
+        olderJob = viewModelScope.launch {
+            _uiState.update { it.copy(olderBarsLoading = true) }
+            RustBridge.loadOlderBars(
+                sourceSlug = analysis.meta.sourceSlug,
+                symbol = analysis.meta.symbol,
+                timeframe = analysis.meta.timeframe,
+                beforeMs = earliestMs,
+                count = 250,
+            ).onSuccess { res ->
+                _uiState.update { cur ->
+                    val prev = cur.analysis
+                    if (prev != null && prev.meta.symbol == analysis.meta.symbol && prev.meta.timeframe == analysis.meta.timeframe) {
+                        cur.copy(
+                            analysis = prev.copy(candles = res.candles, indicators = res.indicators),
+                            olderBarsLoading = false,
+                            hasMoreHistory = res.hasMore && res.addedCount > 0,
+                        )
+                    } else {
+                        cur.copy(olderBarsLoading = false)
+                    }
+                }
+            }.onFailure {
+                _uiState.update { it.copy(olderBarsLoading = false, hasMoreHistory = false) }
+            }
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        store.saveThemeMode(mode)
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun setWatchlistSort(sort: WatchlistSort) {
+        store.saveWatchlistSort(sort)
+        _uiState.update { it.copy(watchlistSort = sort) }
+    }
+
+    fun moveEntryInList(entry: WatchlistEntry, listId: String, delta: Int) {
+        val updated = _uiState.value.lists.map { list ->
+            if (list.id != listId) {
+                list
+            } else {
+                val idx = list.items.indexOfFirst { it.key == entry.key }
+                val target = idx + delta
+                if (idx >= 0 && target in list.items.indices) {
+                    val mutable = list.items.toMutableList()
+                    val moved = mutable.removeAt(idx)
+                    mutable.add(target, moved)
+                    list.copy(items = mutable)
+                } else list
+            }
+        }
+        store.saveLists(updated)
+        _uiState.update { it.copy(lists = updated) }
+    }
+
+    fun addPriceAlert(sourceSlug: String, symbol: String, targetPrice: Double, above: Boolean) {
+        if (!targetPrice.isFinite() || targetPrice <= 0.0) return
+        val alert = PriceAlert(
+            id = UUID.randomUUID().toString(),
+            sourceSlug = sourceSlug,
+            symbol = symbol.uppercase(),
+            targetPrice = targetPrice,
+            above = above,
+            createdAtMs = System.currentTimeMillis(),
+        )
+        val next = listOf(alert) + _uiState.value.priceAlerts
+        store.savePriceAlerts(next)
+        _uiState.update { it.copy(priceAlerts = next) }
+    }
+
+    fun deletePriceAlert(id: String) {
+        val next = _uiState.value.priceAlerts.filterNot { it.id == id }
+        store.savePriceAlerts(next)
+        _uiState.update { it.copy(priceAlerts = next) }
+    }
+
+    fun rearmPriceAlert(id: String) {
+        val next = _uiState.value.priceAlerts.map { if (it.id == id) it.copy(triggered = false, triggeredAtMs = null) else it }
+        store.savePriceAlerts(next)
+        _uiState.update { it.copy(priceAlerts = next) }
+    }
+
+    fun dismissAlertBanner() {
+        _uiState.update { it.copy(activeAlertBanner = null) }
+    }
+
+    fun buildBackupJson(): String {
+        val st = _uiState.value
+        val backup = OpenChartBackup(
+            lists = st.lists,
+            settings = st.settings,
+            drawingPrefs = st.drawingPrefs,
+            drawingsByMarket = store.loadAllDrawings(),
+            themeMode = st.themeMode,
+            watchlistSort = st.watchlistSort,
+            priceAlerts = st.priceAlerts,
+        )
+        return BackupCodec.encode(backup)
+    }
+
+    fun restoreBackupJson(rawJson: String) {
+        BackupCodec.decode(rawJson).onSuccess { backup ->
+            store.saveLists(backup.lists)
+            store.saveIndicatorSettings(backup.settings)
+            store.saveDrawingPrefs(backup.drawingPrefs)
+            store.replaceAllDrawings(backup.drawingsByMarket)
+            store.saveThemeMode(backup.themeMode)
+            store.saveWatchlistSort(backup.watchlistSort)
+            store.savePriceAlerts(backup.priceAlerts)
+
+            val st = _uiState.value
+            val nextListId = if (st.selectedListId == "FLAGGED" || backup.lists.any { it.id == st.selectedListId }) {
+                st.selectedListId
+            } else backup.lists.first().id
+            val currentDrawings = backup.drawingsByMarket[st.activeMarketKey].orEmpty()
+            drawingUndoStack.clear()
+            drawingRedoStack.clear()
+            _uiState.update {
+                it.copy(
+                    lists = backup.lists,
+                    selectedListId = nextListId,
+                    settings = backup.settings,
+                    drawingPrefs = backup.drawingPrefs,
+                    drawings = currentDrawings,
+                    selectedDrawingId = null,
+                    canUndoDrawing = false,
+                    canRedoDrawing = false,
+                    themeMode = backup.themeMode,
+                    watchlistSort = backup.watchlistSort,
+                    priceAlerts = backup.priceAlerts,
+                    backupStatus = "Backup restored (${backup.lists.size} lists, ${backup.priceAlerts.size} alerts).",
+                )
+            }
+            refreshQuotes()
+        }.onFailure { err ->
+            _uiState.update { it.copy(backupStatus = "Import failed: ${err.message ?: "Invalid file"}") }
+        }
+    }
+
+    fun setBackupStatus(message: String) {
+        _uiState.update { it.copy(backupStatus = message) }
+    }
+
+    private fun evaluateAlerts(pricesByKey: Map<String, Double>) {
+        val current = _uiState.value.priceAlerts
+        if (current.isEmpty() || pricesByKey.isEmpty()) return
+        val (updated, fired) = PriceAlertEvaluator.evaluate(current, pricesByKey, System.currentTimeMillis())
+        if (fired.isNotEmpty()) {
+            store.savePriceAlerts(updated)
+            val app = getApplication<Application>()
+            fired.forEach { AlertNotifier.notifyTriggered(app, it) }
+            val first = fired.first()
+            val banner = if (fired.size == 1) {
+                "Alert hit: ${first.symbol} ${if (first.above) "≥" else "≤"} ${Formatters.formatPrice(first.targetPrice)}"
+            } else {
+                "${fired.size} price alerts hit (incl. ${first.symbol})"
+            }
+            _uiState.update { it.copy(priceAlerts = updated, activeAlertBanner = banner) }
+        }
+    }
+
+    fun saveApiKey(provider: String, keyA: String, keyB: String) {
+        store.saveApiKey(provider, keyA, keyB)
+        viewModelScope.launch {
+            RustBridge.setApiKey(provider, keyA, keyB)
+        }
+    }
+
+    fun getApiKey(provider: String): Pair<String, String> = store.loadApiKey(provider)
+
+    // Watchlist categories & list management
+    fun selectWatchlistCategory(listId: String) {
+        store.saveSelectedListId(listId)
+        _uiState.update { it.copy(selectedListId = listId) }
+        refreshQuotes(silent = _uiState.value.quotes.isNotEmpty())
+    }
+
+    fun createWatchlist(name: String) {
+        val id = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").ifBlank { "list" } + "_" + System.currentTimeMillis().toString().takeLast(4)
+        val updated = _uiState.value.lists + WatchlistList(id = id, name = name, items = emptyList())
+        store.saveLists(updated)
+        store.saveSelectedListId(id)
+        _uiState.update { it.copy(lists = updated, selectedListId = id) }
+    }
+
+    fun renameWatchlist(id: String, newName: String) {
+        val updated = _uiState.value.lists.map { if (it.id == id) it.copy(name = newName) else it }
+        store.saveLists(updated)
+        _uiState.update { it.copy(lists = updated) }
+    }
+
+    fun deleteWatchlist(id: String) {
+        val current = _uiState.value.lists
+        if (current.size <= 1) return
+        val updated = current.filterNot { it.id == id }
+        val nextId = if (_uiState.value.selectedListId == id) updated.first().id else _uiState.value.selectedListId
+        store.saveLists(updated)
+        store.saveSelectedListId(nextId)
+        _uiState.update { it.copy(lists = updated, selectedListId = nextId) }
+    }
+
+    fun toggleEntryFlag(entry: WatchlistEntry) {
+        val nextFlag = !entry.flagged
+        val updated = _uiState.value.lists.map { list ->
+            list.copy(
+                items = list.items.map { item ->
+                    if (item.key == entry.key) item.copy(flagged = nextFlag) else item
+                },
+            )
+        }
+        store.saveLists(updated)
+        _uiState.update { it.copy(lists = updated) }
+    }
+
+    fun addEntryToList(entry: WatchlistEntry, targetListId: String) {
+        val updated = _uiState.value.lists.map { list ->
+            if (list.id == targetListId && list.items.none { it.key == entry.key }) {
+                list.copy(items = listOf(entry) + list.items)
+            } else {
+                list
+            }
+        }
+        store.saveLists(updated)
+        _uiState.update { it.copy(lists = updated) }
+        refreshQuotes()
+    }
+
+    fun removeEntryFromList(entry: WatchlistEntry, listId: String) {
+        val updated = _uiState.value.lists.map { list ->
+            if (list.id == listId) {
+                list.copy(items = list.items.filterNot { it.key == entry.key })
+            } else {
+                list
+            }
+        }
+        store.saveLists(updated)
+        _uiState.update { it.copy(lists = updated) }
+    }
+
+    fun toggleHitInCurrentWatchlist(hit: SearchHit) {
+        val state = _uiState.value
+        val targetList = state.lists.firstOrNull { it.id == state.selectedListId } ?: state.lists.firstOrNull() ?: return
+        toggleHitInList(hit, targetList.id)
+    }
+
+    fun toggleHitInList(hit: SearchHit, targetListId: String) {
+        val targetList = _uiState.value.lists.firstOrNull { it.id == targetListId } ?: return
+        val key = "${hit.sourceSlug}:${hit.fullSymbol.uppercase()}"
+        val exists = targetList.items.any { it.key == key }
+        if (exists) {
+            removeEntryFromList(
+                WatchlistEntry(hit.sourceSlug, hit.sourceName, hit.fullSymbol, hit.symbol),
+                targetList.id,
+            )
+        } else {
+            val subtitle = when {
+                !hit.base.isNullOrBlank() && !hit.quote.isNullOrBlank() -> "${hit.base} / ${hit.quote}"
+                hit.symbol.contains(" — ") -> hit.symbol.substringAfter(" — ")
+                else -> ""
+            }
+            addEntryToList(
+                WatchlistEntry(
+                    sourceSlug = hit.sourceSlug,
+                    sourceName = hit.sourceName,
+                    symbol = hit.fullSymbol,
+                    shortName = hit.fullSymbol,
+                    subtitle = subtitle,
+                ),
+                targetList.id,
+            )
+        }
+    }
+
+    fun refreshQuotes(silent: Boolean = false) {
+        val items = _uiState.value.lists.flatMap { it.items }.distinctBy { it.key }
+        if (items.isEmpty()) return
+        if (silent && quotesJob?.isActive == true) return
+        quotesJob?.cancel()
+        quotesJob = viewModelScope.launch {
+            if (!silent) _uiState.update { it.copy(quotesRefreshing = true) }
+            RustBridge.fetchWatchlistQuotes(items).onSuccess { map ->
+                _uiState.update { st ->
+                    st.copy(
+                        quotes = st.quotes + map,
+                        quotesRefreshing = if (!silent) false else st.quotesRefreshing,
+                    )
+                }
+                evaluateAlerts(map.mapValues { it.value.price })
+            }.onFailure {
+                if (!silent) _uiState.update { it.copy(quotesRefreshing = false) }
+            }
+        }
+        if (sparklinesJob?.isActive != true) {
+            sparklinesJob = viewModelScope.launch {
+                RustBridge.fetchSparklines(items).onSuccess { map ->
+                    if (map.isNotEmpty()) {
+                        _uiState.update { st -> st.copy(sparklines = st.sparklines + map) }
+                    }
+                }
+            }
+        }
+    }
+
+    // Drawing tools, editing & preferences
+    fun selectDrawingTool(tool: DrawToolType) {
+        _uiState.update {
+            it.copy(
+                activeTool = tool,
+                pendingPoints = emptyList(),
+                selectedDrawingId = null,
+                crosshairLocked = false,
+            )
+        }
+    }
+
+    fun selectDrawingColor(colorArgb: Long) {
+        val st = _uiState.value
+        val selId = st.selectedDrawingId
+        if (selId != null) {
+            val target = st.drawings.firstOrNull { it.id == selId }
+            if (target != null && !target.locked) {
+                updateDrawing(target.copy(colorArgb = colorArgb))
+            }
+        }
+        _uiState.update { it.copy(activeDrawColor = colorArgb) }
+    }
+
+    fun selectDrawing(id: String?) {
+        _uiState.update { it.copy(selectedDrawingId = id) }
+    }
+
+    fun updatePendingPoints(points: List<ChartPoint>) {
+        _uiState.update { it.copy(pendingPoints = points) }
+    }
+
+    fun commitNewDrawing(tool: DrawToolType, points: List<ChartPoint>) {
+        if (tool == DrawToolType.NONE || tool == DrawToolType.ERASER || tool.isTemporary || points.isEmpty()) return
+        val st = _uiState.value
+        val preset = st.toolStyleDefaults[tool]
+        val drawing = ChartDrawing(
+            id = UUID.randomUUID().toString(),
+            tool = tool,
+            points = points,
+            colorArgb = preset?.colorArgb ?: st.activeDrawColor,
+            lineWidthDp = preset?.lineWidthDp ?: if (tool == DrawToolType.HIGHLIGHTER) 4f else 2f,
+            linePattern = preset?.linePattern ?: app.openchart.android.data.LinePattern.SOLID,
+        )
+        val keep = st.drawingPrefs.keepDrawing
+        recordAndSaveDrawings(st.drawings + drawing) {
+            it.copy(
+                pendingPoints = emptyList(),
+                activeTool = if (keep) tool else DrawToolType.NONE,
+                selectedDrawingId = if (keep) null else drawing.id,
+            )
+        }
+    }
+
+    fun updateDrawingPointsLive(id: String, points: List<ChartPoint>, isFinal: Boolean) {
+        val st = _uiState.value
+        if (preDragDrawingsSnapshot == null) {
+            preDragDrawingsSnapshot = st.drawings
+        }
+        val next = st.drawings.map { d -> if (d.id == id) d.copy(points = points) else d }
+        if (isFinal) {
+            val snap = preDragDrawingsSnapshot
+            preDragDrawingsSnapshot = null
+            if (snap != null && snap != next) {
+                drawingUndoStack.addLast(snap)
+                if (drawingUndoStack.size > 30) drawingUndoStack.removeFirst()
+                drawingRedoStack.clear()
+                store.saveDrawings(st.activeMarketKey, next)
+                _uiState.update {
+                    it.copy(
+                        drawings = next,
+                        canUndoDrawing = drawingUndoStack.isNotEmpty(),
+                        canRedoDrawing = false,
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(drawings = next) }
+            }
+        } else {
+            _uiState.update { it.copy(drawings = next) }
+        }
+    }
+
+    fun updateDrawing(updated: ChartDrawing) {
+        val st = _uiState.value
+        val prev = st.drawings.firstOrNull { it.id == updated.id }
+        val next = st.drawings.map { if (it.id == updated.id) updated else it }
+        if (next != st.drawings) {
+            val styleChanged = prev != null && (
+                prev.colorArgb != updated.colorArgb ||
+                    prev.lineWidthDp != updated.lineWidthDp ||
+                    prev.linePattern != updated.linePattern
+                )
+            val nextStyles = if (styleChanged) {
+                val preset = DrawingStylePreset(updated.colorArgb, updated.lineWidthDp, updated.linePattern)
+                (st.toolStyleDefaults + (updated.tool to preset)).also { store.saveToolStyles(it) }
+            } else st.toolStyleDefaults
+            recordAndSaveDrawings(next) { it.copy(toolStyleDefaults = nextStyles) }
+        }
+    }
+
+    fun deleteDrawing(id: String) {
+        val st = _uiState.value
+        val next = st.drawings.filterNot { it.id == id }
+        if (next.size == st.drawings.size) return
+        recordAndSaveDrawings(next) { state ->
+            state.copy(selectedDrawingId = if (state.selectedDrawingId == id) null else state.selectedDrawingId)
+        }
+    }
+
+    fun cloneDrawing(id: String) {
+        val st = _uiState.value
+        val src = st.drawings.firstOrNull { it.id == id } ?: return
+        val tfMs = st.analysis?.meta?.timeframeMs ?: 3_600_000L
+        val candles = st.analysis?.candles.orEmpty()
+        val span = if (candles.isNotEmpty()) {
+            val hi = candles.takeLast(60).maxOf { it.high }
+            val lo = candles.takeLast(60).minOf { it.low }
+            (hi - lo).coerceAtLeast(1e-6)
+        } else 1.0
+        val offsetPts = src.points.map { p ->
+            ChartPoint(timeMs = p.timeMs + tfMs * 2L, price = p.price - span * 0.025)
+        }
+        val clone = src.copy(id = UUID.randomUUID().toString(), points = offsetPts, locked = false)
+        recordAndSaveDrawings(st.drawings + clone) { it.copy(selectedDrawingId = clone.id) }
+    }
+
+    fun toggleDrawingVisibility(id: String) {
+        val d = _uiState.value.drawings.firstOrNull { it.id == id } ?: return
+        updateDrawing(d.copy(visible = !d.visible))
+    }
+
+    fun toggleDrawingLock(id: String) {
+        val d = _uiState.value.drawings.firstOrNull { it.id == id } ?: return
+        updateDrawing(d.copy(locked = !d.locked))
+    }
+
+    fun toggleFavoriteTool(tool: DrawToolType) {
+        val cur = _uiState.value.drawingPrefs
+        val nextFavs = if (tool in cur.favorites) cur.favorites - tool else cur.favorites + tool
+        updateDrawingPrefs(cur.copy(favorites = nextFavs))
+    }
+
+    fun cycleMagnetMode() {
+        val cur = _uiState.value.drawingPrefs
+        val next = when (cur.magnetMode) {
+            MagnetMode.OFF -> MagnetMode.WEAK
+            MagnetMode.WEAK -> MagnetMode.STRONG
+            MagnetMode.STRONG -> MagnetMode.OFF
+        }
+        updateDrawingPrefs(cur.copy(magnetMode = next))
+    }
+
+    fun setMagnetMode(mode: MagnetMode) {
+        updateDrawingPrefs(_uiState.value.drawingPrefs.copy(magnetMode = mode))
+    }
+
+    fun addQuickHorizontalLine(price: Double) {
+        val st = _uiState.value
+        val nowMs = st.analysis?.candles?.lastOrNull()?.openTime ?: System.currentTimeMillis()
+        val drawing = ChartDrawing(
+            id = UUID.randomUUID().toString(),
+            tool = DrawToolType.HORIZONTAL_LINE,
+            points = listOf(ChartPoint(timeMs = nowMs, price = price)),
+            colorArgb = st.activeDrawColor,
+            lineWidthDp = 2f,
+        )
+        recordAndSaveDrawings(st.drawings + drawing) { it.copy(selectedDrawingId = drawing.id) }
+    }
+
+    fun triggerResetView() {
+        _uiState.update {
+            it.copy(
+                crosshairLocked = false,
+                selectedDrawingId = null,
+                activeTool = DrawToolType.NONE,
+                resetViewCount = it.resetViewCount + 1,
+            )
+        }
+    }
+
+    fun toggleKeepDrawing() {
+        val cur = _uiState.value.drawingPrefs
+        updateDrawingPrefs(cur.copy(keepDrawing = !cur.keepDrawing))
+    }
+
+    fun toggleHideAllDrawings() {
+        val cur = _uiState.value.drawingPrefs
+        updateDrawingPrefs(cur.copy(hideAllDrawings = !cur.hideAllDrawings))
+    }
+
+    fun toggleLockAllDrawings() {
+        val cur = _uiState.value.drawingPrefs
+        updateDrawingPrefs(cur.copy(lockAllDrawings = !cur.lockAllDrawings))
+    }
+
+    fun triggerZoomIn() {
+        _uiState.update { it.copy(zoomInCount = it.zoomInCount + 1) }
+    }
+
+    fun triggerZoomOut() {
+        _uiState.update { it.copy(zoomOutCount = it.zoomOutCount + 1) }
+    }
+
+    private fun updateDrawingPrefs(next: DrawingPreferences) {
+        store.saveDrawingPrefs(next)
+        _uiState.update { it.copy(drawingPrefs = next) }
+    }
+
+    private fun recordAndSaveDrawings(next: List<ChartDrawing>, transform: (MainUiState) -> MainUiState) {
+        val st = _uiState.value
+        drawingUndoStack.addLast(st.drawings)
+        if (drawingUndoStack.size > 30) drawingUndoStack.removeFirst()
+        drawingRedoStack.clear()
+        store.saveDrawings(st.activeMarketKey, next)
+        _uiState.update {
+            transform(
+                it.copy(
+                    drawings = next,
+                    canUndoDrawing = drawingUndoStack.isNotEmpty(),
+                    canRedoDrawing = false,
+                )
+            )
+        }
+    }
+
+    fun undoDrawing() {
+        if (drawingUndoStack.isEmpty()) return
+        val st = _uiState.value
+        val prev = drawingUndoStack.removeLast()
+        drawingRedoStack.addLast(st.drawings)
+        store.saveDrawings(st.activeMarketKey, prev)
+        _uiState.update { state ->
+            state.copy(
+                drawings = prev,
+                pendingPoints = emptyList(),
+                selectedDrawingId = state.selectedDrawingId?.takeIf { sid -> prev.any { it.id == sid } },
+                canUndoDrawing = drawingUndoStack.isNotEmpty(),
+                canRedoDrawing = drawingRedoStack.isNotEmpty(),
+            )
+        }
+    }
+
+    fun redoDrawing() {
+        if (drawingRedoStack.isEmpty()) return
+        val st = _uiState.value
+        val next = drawingRedoStack.removeLast()
+        drawingUndoStack.addLast(st.drawings)
+        store.saveDrawings(st.activeMarketKey, next)
+        _uiState.update { state ->
+            state.copy(
+                drawings = next,
+                pendingPoints = emptyList(),
+                selectedDrawingId = state.selectedDrawingId?.takeIf { sid -> next.any { it.id == sid } },
+                canUndoDrawing = drawingUndoStack.isNotEmpty(),
+                canRedoDrawing = drawingRedoStack.isNotEmpty(),
+            )
+        }
+    }
+
+    fun clearDrawings() {
+        val st = _uiState.value
+        if (st.drawings.isEmpty()) return
+        recordAndSaveDrawings(emptyList()) {
+            it.copy(pendingPoints = emptyList(), selectedDrawingId = null)
+        }
+    }
+
+    // Search
+    fun openSearchSheet() {
+        val st = _uiState.value
+        if (st.searchHits.isEmpty() && !st.searchLoading && st.searchError == null) {
+            runSearch(st.searchFilter, st.searchQuery, immediate = true)
+        }
+    }
+
+    fun retrySearch() {
+        val st = _uiState.value
+        runSearch(st.searchFilter, st.searchQuery, immediate = true)
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query, searchError = null) }
+        runSearch(_uiState.value.searchFilter, query, immediate = false)
+    }
+
+    fun updateSearchFilter(filter: String) {
+        _uiState.update { it.copy(searchFilter = filter, searchError = null) }
+        runSearch(filter, _uiState.value.searchQuery, immediate = true)
+    }
+
+    private fun runSearch(filter: String, query: String, immediate: Boolean) {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _uiState.update { it.copy(searchLoading = true, searchError = null) }
+            if (!immediate) delay(260L)
+            val result = if (query.isBlank() && filter == "ALL") {
+                RustBridge.fetchTrending(24)
+            } else {
+                RustBridge.searchSymbols(filter, query)
+            }
+            result.onSuccess { hits ->
+                _uiState.update { it.copy(searchHits = hits, searchLoading = false, searchError = null) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        searchLoading = false,
+                        searchError = err.message ?: "Unable to fetch market search results. Check connection or API keys.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadChart(sourceSlug: String, symbol: String, timeframe: String) {
+        chartJob?.cancel()
+        store.saveActiveSelection(sourceSlug, symbol, timeframe)
+        val marketKey = "$sourceSlug:${symbol.uppercase()}"
+        val savedDrawings = if (_uiState.value.activeMarketKey == marketKey) {
+            _uiState.value.drawings
+        } else {
+            drawingUndoStack.clear()
+            drawingRedoStack.clear()
+            store.loadDrawings(marketKey)
+        }
+
+        _uiState.update {
+            it.copy(
+                sourceSlug = sourceSlug,
+                symbol = symbol,
+                timeframe = timeframe,
+                loading = true,
+                error = null,
+                pendingPoints = emptyList(),
+                selectedDrawingId = null,
+                drawings = savedDrawings,
+                canUndoDrawing = drawingUndoStack.isNotEmpty(),
+                canRedoDrawing = drawingRedoStack.isNotEmpty(),
+            )
+        }
+        chartJob = viewModelScope.launch {
+            val params = _uiState.value.settings.params
+            val result = RustBridge.analyzeChart(sourceSlug, symbol, timeframe, limit = 500, params = params)
+            result.onSuccess { analysis ->
+                val resolvedKey = "${analysis.meta.sourceSlug}:${analysis.meta.symbol.uppercase()}"
+                val loadedDrawings = store.loadDrawings(resolvedKey)
+                _uiState.update {
+                    it.copy(
+                        sourceSlug = analysis.meta.sourceSlug,
+                        symbol = analysis.meta.symbol,
+                        timeframe = analysis.meta.timeframe,
+                        analysis = analysis,
+                        loading = false,
+                        error = null,
+                        liveMode = analysis.mode,
+                        liveStatus = if (analysis.mode == "streaming") "live" else "polled",
+                        drawings = loadedDrawings,
+                        olderBarsLoading = false,
+                        hasMoreHistory = analysis.candles.size >= 100,
+                    )
+                }
+                analysis.candles.lastOrNull()?.close?.let { price ->
+                    evaluateAlerts(mapOf(resolvedKey to price))
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        error = err.message ?: "Unable to fetch market data",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startLivePolling() {
+        livePollJob?.cancel()
+        livePollJob = viewModelScope.launch {
+            while (isActive) {
+                delay(650L)
+                RustBridge.pollLive().onSuccess { poll ->
+                    _uiState.update { state ->
+                        val prev = state.analysis
+                        if (poll.changed && prev != null && poll.candles != null && poll.indicators != null) {
+                            state.copy(
+                                analysis = prev.copy(
+                                    candles = poll.candles,
+                                    indicators = poll.indicators,
+                                    mode = poll.mode,
+                                ),
+                                liveMode = poll.mode,
+                                liveStatus = poll.status,
+                            )
+                        } else if (poll.mode != state.liveMode || poll.status != state.liveStatus) {
+                            state.copy(liveMode = poll.mode, liveStatus = poll.status)
+                        } else {
+                            state
+                        }
+                    }
+                    if (poll.changed && poll.candles != null) {
+                        val meta = _uiState.value.analysis?.meta
+                        val price = poll.candles.lastOrNull()?.close
+                        if (meta != null && price != null) {
+                            evaluateAlerts(mapOf("${meta.sourceSlug}:${meta.symbol.uppercase()}" to price))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startWatchlistQuoteLoop() {
+        viewModelScope.launch {
+            while (isActive) {
+                delay(15_000L)
+                if (_uiState.value.activeTab == AppTab.WATCHLIST) {
+                    refreshQuotes(silent = true)
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        chartJob?.cancel()
+        livePollJob?.cancel()
+        searchJob?.cancel()
+        quotesJob?.cancel()
+        viewModelScope.launch { RustBridge.stopStream() }
+    }
+}

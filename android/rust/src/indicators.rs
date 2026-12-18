@@ -1,5 +1,66 @@
 use degenview_market_core::Kline;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// Tunable technical indicator parameters passed from the Android client.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct IndicatorParams {
+    pub ob_swing_length: usize,
+    pub ob_bull_limit: usize,
+    pub ob_bear_limit: usize,
+    pub ob_use_body: bool,
+    pub rsi_length: usize,
+    pub rsi_steps: usize,
+    pub rsi_ob: f64,
+    pub rsi_os: f64,
+    pub ema_fast: usize,
+    pub ema_mid: usize,
+    pub ema_slow: usize,
+    pub st_period: usize,
+    pub st_mult: f64,
+}
+
+impl Default for IndicatorParams {
+    fn default() -> Self {
+        Self {
+            ob_swing_length: 5,
+            ob_bull_limit: 3,
+            ob_bear_limit: 3,
+            ob_use_body: false,
+            rsi_length: 21,
+            rsi_steps: 7,
+            rsi_ob: 80.0,
+            rsi_os: 20.0,
+            ema_fast: 20,
+            ema_mid: 50,
+            ema_slow: 200,
+            st_period: 10,
+            st_mult: 3.0,
+        }
+    }
+}
+
+impl IndicatorParams {
+    pub fn sanitized(&self) -> Self {
+        let rsi_os = self.rsi_os.clamp(5.0, 45.0);
+        let rsi_ob = self.rsi_ob.clamp(55.0, 95.0).max(rsi_os + 10.0);
+        Self {
+            ob_swing_length: self.ob_swing_length.clamp(2, 20),
+            ob_bull_limit: self.ob_bull_limit.clamp(1, 10),
+            ob_bear_limit: self.ob_bear_limit.clamp(1, 10),
+            ob_use_body: self.ob_use_body,
+            rsi_length: self.rsi_length.clamp(2, 100),
+            rsi_steps: self.rsi_steps.clamp(2, 20),
+            rsi_ob,
+            rsi_os,
+            ema_fast: self.ema_fast.clamp(2, 200),
+            ema_mid: self.ema_mid.clamp(5, 300),
+            ema_slow: self.ema_slow.clamp(10, 500),
+            st_period: self.st_period.clamp(2, 50),
+            st_mult: self.st_mult.clamp(0.5, 10.0),
+        }
+    }
+}
 
 /// Full technical indicator bundle computed on top of DegenView OHLCV bars.
 #[derive(Clone, Debug, Serialize)]
@@ -132,14 +193,20 @@ pub struct ConsensusSummary {
 
 /// Compute all overlays, sub-pane RSI Multi Length, Major Patterns, and 16-Indicator Consensus.
 pub fn compute_all(candles: &[Kline]) -> IndicatorBundle {
+    compute_all_with_params(candles, &IndicatorParams::default())
+}
+
+/// Compute indicators using caller-supplied parameters (sanitized internally).
+pub fn compute_all_with_params(candles: &[Kline], params: &IndicatorParams) -> IndicatorBundle {
+    let p = params.sanitized();
     let closes: Vec<f64> = candles.iter().map(|c| c.close).collect();
-    let ema20 = ema(&closes, 20);
-    let ema50 = ema(&closes, 50);
-    let ema200 = ema(&closes, 200);
+    let ema20 = ema(&closes, p.ema_fast);
+    let ema50 = ema(&closes, p.ema_mid);
+    let ema200 = ema(&closes, p.ema_slow);
     let atr14 = atr(candles, 14);
-    let supertrend = supertrend_series(candles, 10, 3.0);
-    let order_blocks = detect_order_blocks(candles, 5, 3, 3, false);
-    let rsi_multi = compute_rsi_multi(&closes, 21, 7, 80.0, 20.0);
+    let supertrend = supertrend_series(candles, p.st_period, p.st_mult);
+    let order_blocks = detect_order_blocks(candles, p.ob_swing_length, p.ob_bull_limit, p.ob_bear_limit, p.ob_use_body);
+    let rsi_multi = compute_rsi_multi(&closes, p.rsi_length, p.rsi_steps, p.rsi_ob, p.rsi_os);
     let patterns = detect_major_patterns(candles, 5, 5);
     let consensus = compute_consensus_16(candles, &ema20, &ema50, &ema200, &atr14, &supertrend);
 
