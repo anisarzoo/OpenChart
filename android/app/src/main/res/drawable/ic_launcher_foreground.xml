@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Open corner brackets -->
+    <path
+        android:pathData="M32.8,40.7 V34.9 H40.2 M67.8,34.9 H75.2 V40.7 M32.8,67.3 V73.1 H40.2 M67.8,73.1 H75.2 V67.3"
+        android:strokeColor="#E8ECF2"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Candle 1: Bearish pullback -->
+    <path
+        android:pathData="M42.3,48.2 V68.3"
+        android:strokeColor="#F23645"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#F23645"
+        android:pathData="M39.9,52.7 h4.8 a1,1 0 0,1 1,1 v9.1 a1,1 0 0,1 -1,1 h-4.8 a1,1 0 0,1 -1,-1 v-9.1 a1,1 0 0,1 1,-1 z" />
+
+    <!-- Candle 2: Reversal candle -->
+    <path
+        android:pathData="M54.0,46.0 V65.7"
+        android:strokeColor="#089981"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#089981"
+        android:pathData="M51.6,50.3 h4.8 a1,1 0 0,1 1,1 v7.5 a1,1 0 0,1 -1,1 h-4.8 a1,1 0 0,1 -1,-1 v-7.5 a1,1 0 0,1 1,-1 z" />
+
+    <!-- Candle 3: Breakout candle -->
+    <path
+        android:pathData="M65.7,38.9 V59.3"
+        android:strokeColor="#089981"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#089981"
+        android:pathData="M63.3,42.3 h4.8 a1,1 0 0,1 1,1 v10.2 a1,1 0 0,1 -1,1 h-4.8 a1,1 0 0,1 -1,-1 v-10.2 a1,1 0 0,1 1,-1 z" />
+
+    <!-- Trendline & endpoint node -->
+    <path
+        android:pathData="M36.2,65.2 L54.0,52.7 L72.0,41.0"
+        android:strokeColor="#E8ECF2"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#0E1117"
+        android:strokeColor="#E8ECF2"
+        android:strokeWidth="1.7"
+        android:pathData="M72.0,38.9 a2.1,2.1 0 1,0 0,4.2 a2.1,2.1 0 1,0 0,-4.2 z" />
+</vector>

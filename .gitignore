@@ -1,0 +1,26 @@
+# Rust
+/target/
+/android/rust/target/
+
+# Android / Gradle
+.gradle/
+.kotlin/
+.idea/
+*.iml
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Binaries & signing
+*.apk
+*.aab
+*.so
+*.keystore
+*.jks
+/android/app/src/main/jniLibs/
+
+# OS
+.DS_Store
+Thumbs.db

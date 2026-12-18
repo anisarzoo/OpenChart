@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+/.kotlin/
+/.idea/
+/local.properties
+/build/
+app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+/rust/target/
+*.apk
+*.aab
+*.keystore
+*.jks
+app/src/main/jniLibs/
+.DS_Store

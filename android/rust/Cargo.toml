@@ -1,0 +1,25 @@
+[workspace]
+
+[package]
+name = "degenview-android"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[lib]
+name = "degenview_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+degenview-market-core = { path = "../../crates/market-core" }
+degenview-market = { path = "../../crates/market" }
+degenview-chart-core = { path = "../../crates/chart-core" }
+
+jni = "0.21.1"
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls", "gzip"] }
+webpki-roots = "1.0.11"

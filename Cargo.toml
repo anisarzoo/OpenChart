@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/market-core", "crates/market", "crates/chart-core"]
+default-members = ["crates/market-core", "crates/market", "crates/chart-core"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+degenview-market-core = { path = "crates/market-core", version = "0.0.0" }
+degenview-market = { path = "crates/market", version = "0.0.0" }
+degenview-chart-core = { path = "crates/chart-core", version = "0.0.0" }
