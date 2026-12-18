@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 476 132" width="476" height="132" role="img" aria-label="OpenChart">
+  <g transform="translate(8, 8) scale(0.2265625)">
+    <rect width="512" height="512" rx="116" fill="#0B0E13"/>
+    <path d="M 104 358 L 210 218 L 284 292 L 376 154"
+          fill="none" stroke="#F4F6F9" stroke-width="58" stroke-linecap="butt" stroke-linejoin="miter"/>
+    <rect x="352" y="114" width="66" height="66" rx="4" fill="#10B981"/>
+  </g>
+  <text x="148" y="87" fill="#0B0E13" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="-1.6">Open<tspan fill="#059669">Chart</tspan></text>
+</svg>

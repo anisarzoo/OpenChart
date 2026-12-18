@@ -1,32 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="OpenChart logo">
-  <!-- Background -->
-  <rect width="512" height="512" rx="108" fill="#0E1117"/>
-  <rect x="16" y="16" width="480" height="480" rx="94" fill="none" stroke="#242B36" stroke-width="4"/>
-
-  <!-- Subtle open chart grid lines -->
-  <line x1="96" y1="184" x2="416" y2="184" stroke="#1B222C" stroke-width="4" stroke-linecap="round"/>
-  <line x1="96" y1="276" x2="416" y2="276" stroke="#1B222C" stroke-width="4" stroke-linecap="round"/>
-  <line x1="96" y1="368" x2="416" y2="368" stroke="#1B222C" stroke-width="4" stroke-linecap="round"/>
-
-  <!-- Open corner brackets (open-source chart frame) -->
-  <path d="M96 156 V112 H152" fill="none" stroke="#E8ECF2" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M360 112 H416 V156" fill="none" stroke="#E8ECF2" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M96 356 V400 H152" fill="none" stroke="#E8ECF2" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M360 400 H416 V356" fill="none" stroke="#E8ECF2" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-
-  <!-- Candle 1: Bearish pullback -->
-  <line x1="168" y1="212" x2="168" y2="364" stroke="#F23645" stroke-width="14" stroke-linecap="round"/>
-  <rect x="142" y="246" width="52" height="84" rx="8" fill="#F23645"/>
-
-  <!-- Candle 2: Reversal candle -->
-  <line x1="256" y1="196" x2="256" y2="344" stroke="#089981" stroke-width="14" stroke-linecap="round"/>
-  <rect x="230" y="228" width="52" height="72" rx="8" fill="#089981"/>
-
-  <!-- Candle 3: Breakout candle -->
-  <line x1="344" y1="142" x2="344" y2="296" stroke="#089981" stroke-width="14" stroke-linecap="round"/>
-  <rect x="318" y="168" width="52" height="92" rx="8" fill="#089981"/>
-
-  <!-- Clean trendline across highs/close structure -->
-  <polyline points="122,340 256,246 392,158" fill="none" stroke="#E8ECF2" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="392" cy="158" r="14" fill="#0E1117" stroke="#E8ECF2" stroke-width="10"/>
+  <rect width="512" height="512" rx="116" fill="#0B0E13"/>
+  <path d="M 104 358 L 210 218 L 284 292 L 376 154"
+        fill="none" stroke="#F4F6F9" stroke-width="58" stroke-linecap="butt" stroke-linejoin="miter"/>
+  <rect x="352" y="114" width="66" height="66" rx="4" fill="#10B981"/>
 </svg>

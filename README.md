@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/openchart-logo.svg" alt="OpenChart" width="460" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/openchart-logo.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/openchart-logo-light.svg" />
+    <img src="assets/openchart-logo-light.svg" alt="OpenChart" width="360" />
+  </picture>
 </p>
 
 # OpenChart
