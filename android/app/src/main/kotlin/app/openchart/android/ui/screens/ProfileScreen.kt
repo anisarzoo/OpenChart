@@ -1,5 +1,8 @@
 package app.openchart.android.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,8 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,8 +31,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -39,11 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -63,6 +66,7 @@ import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.EyeToggleIcon
 import app.openchart.android.ui.components.LockIcon
 import app.openchart.android.ui.theme.DvColors
+import app.openchart.android.ui.theme.OpenChartMono
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -107,12 +111,12 @@ fun ProfileScreen(
         !hasNotificationPermission && (notificationPrefs.anySignalEnabled || notificationPrefs.backgroundChecksEnabled || activeAlertCount > 0) ->
             "Permission needed"
         !notificationPrefs.anySignalEnabled && !notificationPrefs.backgroundChecksEnabled ->
-            "Off · Opt-in signal & background checks"
+            "Off"
         else -> buildString {
             val rules = notificationPrefs.enabledRuleCount
-            append(if (rules > 0) "$rules rule(s)" else "Price only")
+            append(if (rules > 0) "$rules active" else "Price only")
             if (notificationPrefs.flaggedOnly && rules > 0) append(" · Flagged")
-            if (notificationPrefs.backgroundChecksEnabled) append(" · BG 15m")
+            if (notificationPrefs.backgroundChecksEnabled) append(" · 15m checks")
         }
     }
 
@@ -121,7 +125,7 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(DvColors.BgCanvas),
     ) {
-        // Clean minimalist header
+        // Clean flat header matching Watchlist & Explore
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,10 +141,10 @@ fun ProfileScreen(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "v1.0.0",
+                text = "1.0.0",
                 color = DvColors.TextMuted,
                 fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = OpenChartMono,
             )
         }
         HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
@@ -149,26 +153,16 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            // Appearance segmented bar
-            Column(
+            // Appearance section (borderless full-bleed surface)
+            SectionHeader("APPEARANCE")
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgSurface)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text(
-                    text = "Appearance",
-                    color = DvColors.TextPrimary,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -183,12 +177,7 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (sel) DvColors.BgSurface else DvColors.BgElevated)
-                                .border(
-                                    if (sel) 1.dp else 0.dp,
-                                    if (sel) DvColors.Hairline else DvColors.BgElevated,
-                                    RoundedCornerShape(6.dp),
-                                )
+                                .background(if (sel) DvColors.BgSurface else Color.Transparent)
                                 .clickable { onThemeModeChange(mode) }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center,
@@ -196,151 +185,151 @@ fun ProfileScreen(
                             Text(
                                 text = mode.label,
                                 color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
-                                fontSize = 12.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                             )
                         }
                     }
                 }
             }
+            HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
 
-            // Grouped Settings Rows (clean hub — details open inside sheets!)
+            // Main settings list (flat TradingView-style rows, no outer card borders)
+            SectionHeader("SETTINGS")
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(DvColors.BgSurface)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp)),
+                    .background(DvColors.BgSurface),
             ) {
                 SettingsRow(
                     iconRes = R.drawable.ic_key,
                     title = "API Keys",
-                    subtitle = if (configuredCount > 0) "$configuredCount provider(s) configured · Encrypted locally" else "Optional · Core markets work without keys",
+                    subtitle = if (configuredCount > 0) "$configuredCount connected · Encrypted" else "Not required for core markets",
                     onClick = { showApiKeysSheet = true },
                 )
-                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(start = 48.dp))
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(start = 52.dp))
                 SettingsRow(
                     iconRes = R.drawable.ic_settings_gear,
                     title = "Notifications",
                     subtitle = notifSummary,
                     onClick = { showNotificationsSheet = true },
                 )
-                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(start = 48.dp))
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(start = 52.dp))
                 SettingsRow(
                     iconRes = R.drawable.ic_bell,
-                    title = "Price Alerts & History",
+                    title = "Alerts & History",
                     subtitle = when {
-                        alerts.isEmpty() && alertHistory.isEmpty() -> "No alerts set"
-                        activeAlertCount > 0 -> "$activeAlertCount watching · ${alertHistory.size} history"
+                        alerts.isEmpty() && alertHistory.isEmpty() -> "No alerts"
+                        activeAlertCount > 0 -> "$activeAlertCount active · ${alertHistory.size} history"
                         else -> "${alerts.size} alerts · ${alertHistory.size} history"
                     },
                     onClick = { showAlertsSheet = true },
                 )
             }
+            HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
 
-            // Backup & Restore compact card
+            // Backup section
+            SectionHeader("DATA")
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgSurface)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_backup),
                         contentDescription = null,
                         tint = DvColors.TextSecondary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(19.dp),
                     )
-                    Column {
-                        Text("Backup & Restore", color = DvColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Watchlists, drawings, settings & alerts (API keys excluded)", color = DvColors.TextSecondary, fontSize = 11.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("Backup & Restore", color = DvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("Watchlists, drawings, settings and alerts", color = DvColors.TextSecondary, fontSize = 11.5.sp)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                             .clickable(onClick = onExportBackup)
-                            .padding(vertical = 9.dp),
+                            .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("Export JSON", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Export", color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                             .clickable(onClick = onImportBackup)
-                            .padding(vertical = 9.dp),
+                            .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("Import JSON", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Import", color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (!backupStatus.isNullOrBlank()) {
-                    Text(backupStatus, color = DvColors.TextSecondary, fontSize = 11.sp)
+                    Text(backupStatus, color = DvColors.TextSecondary, fontSize = 11.5.sp)
                 }
             }
+            HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
 
-            // Minimal About card with GPL-3.0 source repository link (gray underlined, never blue)
+            // About section
+            SectionHeader("ABOUT")
             val uriHandler = LocalUriHandler.current
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgSurface)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
-                    .padding(12.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_info),
                         contentDescription = "About OpenChart",
                         tint = DvColors.TextMuted,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(19.dp),
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("OpenChart", color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Open-source charting engine · Rust + Jetpack Compose", color = DvColors.TextSecondary, fontSize = 11.sp)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("OpenChart", color = DvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Open-source charting", color = DvColors.TextSecondary, fontSize = 11.5.sp)
                     }
                     Text(
                         text = "GPL-3.0",
                         color = DvColors.TextSecondary,
                         fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(5.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                 }
                 Text(
-                    text = "Source code: github.com/anisarzoo/OpenChart",
+                    text = "github.com/anisarzoo/OpenChart",
                     color = DvColors.TextSecondary,
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
                     textDecoration = TextDecoration.Underline,
                     modifier = Modifier
-                        .padding(start = 28.dp)
+                        .padding(start = 31.dp)
                         .clickable { uriHandler.openUri("https://github.com/anisarzoo/OpenChart") },
                 )
             }
+            HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 
@@ -382,6 +371,18 @@ fun ProfileScreen(
 }
 
 @Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        color = DvColors.TextMuted,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 7.dp),
+    )
+}
+
+@Composable
 private fun SettingsRow(
     @DrawableRes iconRes: Int,
     title: String,
@@ -392,15 +393,15 @@ private fun SettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
             tint = DvColors.TextSecondary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(19.dp),
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(text = title, color = DvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -410,7 +411,7 @@ private fun SettingsRow(
             painter = painterResource(R.drawable.ic_chevron_right),
             contentDescription = null,
             tint = DvColors.TextMuted,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(17.dp),
         )
     }
 }
@@ -550,11 +551,12 @@ private fun NotificationsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Notifications", color = DvColors.TextPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Notifications", color = DvColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
                     text = "Done",
                     color = DvColors.TextSecondary,
                     fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onDismiss)
@@ -567,22 +569,21 @@ private fun NotificationsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (!hasPermission) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(vertical = 10.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.OrangeFast.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .background(DvColors.OrangeFast.copy(alpha = 0.14f))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("System notifications blocked", color = DvColors.OrangeFast, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Allow permission to receive price & signal alerts.", color = DvColors.TextSecondary, fontSize = 11.sp)
+                            Text("Notifications are off", color = DvColors.OrangeFast, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Allow permission to receive alerts.", color = DvColors.TextSecondary, fontSize = 11.sp)
                         }
                         Text(
                             text = "Allow",
@@ -591,147 +592,168 @@ private fun NotificationsSheet(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(DvColors.BgSurface)
-                                .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
+                                .background(DvColors.BgElevated)
                                 .clickable(onClick = onRequestPermission)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
                         )
                     }
                 }
 
-                Text(
-                    text = "Signal alerts are strictly opt-in and trigger only on confirmed bar closes to avoid mid-candle spam.",
-                    color = DvColors.TextSecondary,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
+                SheetSectionLabel("SIGNALS · CANDLE CLOSE ONLY")
+                NotifToggleRow(
+                    title = "Buy signals",
+                    subtitle = "Bullish multi-indicator close",
+                    checked = prefs.enableBuySignals,
+                    onCheckedChange = { onPrefsChange(prefs.copy(enableBuySignals = it)) },
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                NotifToggleRow(
+                    title = "Sell signals",
+                    subtitle = "Bearish multi-indicator close",
+                    checked = prefs.enableSellSignals,
+                    onCheckedChange = { onPrefsChange(prefs.copy(enableSellSignals = it)) },
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                NotifToggleRow(
+                    title = "RSI extremes",
+                    subtitle = "Crossing above overbought or below oversold",
+                    checked = prefs.enableRsiExtreme,
+                    onCheckedChange = { onPrefsChange(prefs.copy(enableRsiExtreme = it)) },
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                NotifToggleRow(
+                    title = "Order block tap",
+                    subtitle = "Price touches an active zone",
+                    checked = prefs.enableOrderBlockTap,
+                    onCheckedChange = { onPrefsChange(prefs.copy(enableOrderBlockTap = it)) },
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                NotifToggleRow(
+                    title = "Pattern breakout",
+                    subtitle = "Confirmed chart pattern break",
+                    checked = prefs.enablePatternBreakout,
+                    onCheckedChange = { onPrefsChange(prefs.copy(enablePatternBreakout = it)) },
                 )
 
+                SheetSectionLabel("FILTERS")
+                NotifToggleRow(
+                    title = "Flagged symbols only",
+                    subtitle = "Ignore unflagged watchlist tickers",
+                    checked = prefs.flaggedOnly,
+                    onCheckedChange = { onPrefsChange(prefs.copy(flaggedOnly = it)) },
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp)),
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    NotifToggleRow(
-                        title = "Buy Consensus Signals",
-                        subtitle = "Closed-bar bullish multi-indicator signal",
-                        checked = prefs.enableBuySignals,
-                        onCheckedChange = { onPrefsChange(prefs.copy(enableBuySignals = it)) },
-                    )
-                    HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(horizontal = 12.dp))
-                    NotifToggleRow(
-                        title = "Sell Consensus Signals",
-                        subtitle = "Closed-bar bearish multi-indicator signal",
-                        checked = prefs.enableSellSignals,
-                        onCheckedChange = { onPrefsChange(prefs.copy(enableSellSignals = it)) },
-                    )
-                    HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(horizontal = 12.dp))
-                    NotifToggleRow(
-                        title = "RSI Overbought / Oversold",
-                        subtitle = "Closed-bar crossing above OB or below OS",
-                        checked = prefs.enableRsiExtreme,
-                        onCheckedChange = { onPrefsChange(prefs.copy(enableRsiExtreme = it)) },
-                    )
-                    HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(horizontal = 12.dp))
-                    NotifToggleRow(
-                        title = "Order Block Tap",
-                        subtitle = "Closed bar touches an unmitigated OB zone",
-                        checked = prefs.enableOrderBlockTap,
-                        onCheckedChange = { onPrefsChange(prefs.copy(enableOrderBlockTap = it)) },
-                    )
-                    HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(horizontal = 12.dp))
-                    NotifToggleRow(
-                        title = "Pattern Breakout",
-                        subtitle = "Major chart pattern breakout confirmed",
-                        checked = prefs.enablePatternBreakout,
-                        onCheckedChange = { onPrefsChange(prefs.copy(enablePatternBreakout = it)) },
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp)),
-                ) {
-                    NotifToggleRow(
-                        title = "Flagged Symbols Only",
-                        subtitle = "Check signals only on bookmarked/flagged tickers",
-                        checked = prefs.flaggedOnly,
-                        onCheckedChange = { onPrefsChange(prefs.copy(flaggedOnly = it)) },
-                    )
-                    HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(horizontal = 12.dp))
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Cooldown per rule", color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                text = cooldownOptions.firstOrNull { it.first == prefs.cooldownMinutes }?.second ?: "${prefs.cooldownMinutes}m",
-                                color = DvColors.TextSecondary,
-                                fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            cooldownOptions.forEach { (mins, label) ->
-                                val sel = prefs.cooldownMinutes == mins
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (sel) DvColors.BgSurface else DvColors.BgCanvas)
-                                        .border(1.dp, if (sel) DvColors.TextSecondary else DvColors.Hairline, RoundedCornerShape(6.dp))
-                                        .clickable { onPrefsChange(prefs.copy(cooldownMinutes = mins)) }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
-                                        fontSize = 11.5.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                }
+                        Text("Cooldown", color = DvColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = cooldownOptions.firstOrNull { it.first == prefs.cooldownMinutes }?.second ?: "${prefs.cooldownMinutes}m",
+                            color = DvColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontFamily = OpenChartMono,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        cooldownOptions.forEach { (mins, label) ->
+                            val sel = prefs.cooldownMinutes == mins
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) DvColors.BgSurface else Color.Transparent)
+                                    .clickable { onPrefsChange(prefs.copy(cooldownMinutes = mins)) }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = OpenChartMono,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                )
                             }
                         }
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp)),
-                ) {
-                    NotifToggleRow(
-                        title = "Background Checks (15 min)",
-                        subtitle = "Periodic WorkManager scan while app is closed",
-                        checked = prefs.backgroundChecksEnabled,
-                        onCheckedChange = { onPrefsChange(prefs.copy(backgroundChecksEnabled = it)) },
-                    )
-                    Text(
-                        text = "Android may delay background checks during Doze or battery saver mode. Scans price alerts plus up to 6 watchlist symbols per pass.",
-                        color = DvColors.TextMuted,
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                    )
-                }
+                SheetSectionLabel("BACKGROUND")
+                NotifToggleRow(
+                    title = "Check in background",
+                    subtitle = "Checks roughly every 15 min when closed",
+                    checked = prefs.backgroundChecksEnabled,
+                    onCheckedChange = { onPrefsChange(prefs.copy(backgroundChecksEnabled = it)) },
+                )
+                Text(
+                    text = "Battery saving may delay checks. Scans price alerts plus up to 6 symbols per pass.",
+                    color = DvColors.TextMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun SheetSectionLabel(text: String) {
+    Text(
+        text = text,
+        color = DvColors.TextMuted,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.7.sp,
+        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun CompactToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) DvColors.Bull else DvColors.BgHover,
+        animationSpec = tween(150),
+        label = "toggleTrack",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 18.dp else 2.dp,
+        animationSpec = tween(150),
+        label = "toggleThumb",
+    )
+    Box(
+        modifier = Modifier
+            .width(40.dp)
+            .height(22.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .clickable { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(if (checked) DvColors.BgCanvas else DvColors.TextPrimary),
+        )
     }
 }
 
@@ -746,25 +768,15 @@ private fun NotifToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(text = title, color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = title, color = DvColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
             Text(text = subtitle, color = DvColors.TextSecondary, fontSize = 11.sp)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = DvColors.BgCanvas,
-                checkedTrackColor = DvColors.Bull,
-                uncheckedThumbColor = DvColors.TextSecondary,
-                uncheckedTrackColor = DvColors.BgCanvas,
-                uncheckedBorderColor = DvColors.Hairline,
-            ),
-        )
+        CompactToggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -847,12 +859,7 @@ private fun PriceAlertsManagerSheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (sel) DvColors.BgSurface else DvColors.BgElevated)
-                            .border(
-                                if (sel) 1.dp else 0.dp,
-                                if (sel) DvColors.Hairline else DvColors.BgElevated,
-                                RoundedCornerShape(6.dp),
-                            )
+                            .background(if (sel) DvColors.BgSurface else Color.Transparent)
                             .clickable { selectedTab = idx }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center,
@@ -880,19 +887,15 @@ private fun PriceAlertsManagerSheet(
                 } else {
                     Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        alerts.forEach { alert ->
+                        alerts.forEachIndexed { idx, alert ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(DvColors.BgElevated)
-                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
                                     .clickable {
                                         onOpenTarget(ChartOpenTarget(alert.sourceSlug, alert.symbol, null))
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(vertical = 11.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -901,8 +904,8 @@ private fun PriceAlertsManagerSheet(
                                         text = "${alert.symbol} ${if (alert.above) "≥" else "≤"} ${Formatters.formatPrice(alert.targetPrice)}",
                                         color = if (alert.triggered) DvColors.OrangeFast else DvColors.TextPrimary,
                                         fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = OpenChartMono,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
                                         text = "${alert.sourceSlug} · ${if (alert.triggered) "Triggered" else "Watching"}",
@@ -916,6 +919,7 @@ private fun PriceAlertsManagerSheet(
                                             text = "Re-arm",
                                             color = DvColors.Bull,
                                             fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(5.dp))
                                                 .clickable { onRearmAlert(alert.id) }
@@ -926,6 +930,7 @@ private fun PriceAlertsManagerSheet(
                                         text = "Delete",
                                         color = DvColors.Bear,
                                         fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(5.dp))
                                             .clickable { onDeleteAlert(alert.id) }
@@ -933,13 +938,14 @@ private fun PriceAlertsManagerSheet(
                                     )
                                 }
                             }
+                            if (idx < alerts.lastIndex) HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
                         }
                     }
                 }
             } else {
                 if (history.isEmpty()) {
                     Text(
-                        text = "Triggered price alerts and opt-in signal events appear here. Tap any entry to jump straight to its chart.",
+                        text = "Triggered alerts appear here. Tap any row to open its chart.",
                         color = DvColors.TextSecondary,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -947,9 +953,8 @@ private fun PriceAlertsManagerSheet(
                 } else {
                     Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        history.forEach { entry ->
+                        history.forEachIndexed { idx, entry ->
                             val dotColor = when (entry.type) {
                                 SignalAlertType.PRICE -> DvColors.OrangeFast
                                 SignalAlertType.CONSENSUS_BUY, SignalAlertType.RSI_OVERSOLD -> DvColors.Bull
@@ -960,9 +965,6 @@ private fun PriceAlertsManagerSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(DvColors.BgElevated)
-                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
                                     .clickable {
                                         onOpenTarget(
                                             ChartOpenTarget(
@@ -972,9 +974,9 @@ private fun PriceAlertsManagerSheet(
                                             ),
                                         )
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(11.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -991,7 +993,7 @@ private fun PriceAlertsManagerSheet(
                                         Text(
                                             text = entry.title,
                                             color = DvColors.TextPrimary,
-                                            fontSize = 12.5.sp,
+                                            fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1001,7 +1003,7 @@ private fun PriceAlertsManagerSheet(
                                             text = dateFmt.format(Date(entry.timestampMs)),
                                             color = DvColors.TextMuted,
                                             fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = OpenChartMono,
                                         )
                                     }
                                     Text(
@@ -1013,6 +1015,7 @@ private fun PriceAlertsManagerSheet(
                                     )
                                 }
                             }
+                            if (idx < history.lastIndex) HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
                         }
                     }
                 }
@@ -1049,10 +1052,9 @@ private fun SecretKeyInput(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(DvColors.BgElevated)
-                .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 11.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1073,7 +1075,7 @@ private fun SecretKeyInput(
                     textStyle = TextStyle(
                         color = DvColors.TextPrimary,
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OpenChartMono,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )

@@ -146,6 +146,10 @@ fun ChartCanvas(
     val monoTypeface = remember(context) {
         runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_regular) }.getOrNull() ?: Typeface.MONOSPACE
     }
+    val monoBoldTypeface = remember(context) {
+        runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_semibold) }.getOrNull()
+            ?: Typeface.create(monoTypeface, Typeface.BOLD)
+    }
     val defaultBarWidthPx = with(density) { 10.dp.toPx() }
     val minBarWidthPx = with(density) { 2.dp.toPx() }
     val maxBarWidthPx = with(density) { 56.dp.toPx() }
@@ -504,7 +508,7 @@ fun ChartCanvas(
                 color = chartTextPrimary.toArgb()
                 textSize = labelFontPx
                 isAntiAlias = true
-                typeface = Typeface.create(monoTypeface, Typeface.BOLD)
+                typeface = monoBoldTypeface
             }
             val badgeTextPaint = Paint().apply {
                 color = Color.White.toArgb()
@@ -1098,7 +1102,7 @@ fun ChartCanvas(
                 tagTextPaint,
             )
             if (countdown != null) {
-                tagTextPaint.typeface = Typeface.MONOSPACE
+                tagTextPaint.typeface = monoTypeface
                 tagTextPaint.textSize = with(density) { 9.5f.sp.toPx() }
                 drawContext.canvas.nativeCanvas.drawText(
                     countdown,
@@ -1825,7 +1829,7 @@ fun ChartCanvas(
                     text = "O${Formatters.formatPrice(activeCandle.open, analysis.meta)}  H${Formatters.formatPrice(activeCandle.high, analysis.meta)}  L${Formatters.formatPrice(activeCandle.low, analysis.meta)}  C${Formatters.formatPrice(activeCandle.close, analysis.meta)}",
                     color = valColor,
                     fontSize = 9.5.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = OpenChartMono,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -1837,7 +1841,7 @@ fun ChartCanvas(
                         text = "$sign${Formatters.formatPrice(delta, analysis.meta)} (${Formatters.formatChangePct(prevCandle.close, activeCandle.close)})",
                         color = valColor,
                         fontSize = 9.5.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OpenChartMono,
                         maxLines = 1,
                     )
                     if (activeCandle.volume > 0.0) {
@@ -1845,7 +1849,7 @@ fun ChartCanvas(
                             text = "Vol ${Formatters.formatVolume(activeCandle.volume)}",
                             color = chartTextSecondary,
                             fontSize = 9.5.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = OpenChartMono,
                             maxLines = 1,
                         )
                     }

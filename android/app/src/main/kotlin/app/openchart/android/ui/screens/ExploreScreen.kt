@@ -50,6 +50,7 @@ import app.openchart.android.ui.components.CloseIcon
 import app.openchart.android.ui.components.StarIcon
 import app.openchart.android.ui.components.TickerLogo
 import app.openchart.android.ui.theme.DvColors
+import app.openchart.android.ui.theme.OpenChartMono
 
 private val EXPLORE_FILTERS = listOf(
     "ALL" to "All",
@@ -99,7 +100,7 @@ fun ExploreScreen(
             .fillMaxSize()
             .background(DvColors.BgCanvas),
     ) {
-        // Balanced Header with clickable target-list dropdown
+        // Clean borderless header matching Watchlist
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -109,25 +110,25 @@ fun ExploreScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Explore Markets",
+                text = "Explore",
                 color = DvColors.TextPrimary,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
             )
             if (activeList != null) {
                 Box {
                     Text(
-                        text = "List: ${activeList.name} ▾",
+                        text = "${activeList.name} ▾",
                         color = DvColors.TextSecondary,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                             .clickable { showTargetMenu = true }
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                     DropdownMenu(
                         expanded = showTargetMenu,
@@ -167,17 +168,16 @@ fun ExploreScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgElevated)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
-                            text = "Search crypto, perps, AAPL, ^GSPC, EURUSD, Polymarket...",
+                            text = "Search crypto, stocks, forex, Polymarket",
                             color = DvColors.TextMuted,
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -223,18 +223,13 @@ fun ExploreScreen(
                     Text(
                         text = label,
                         color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (selected) DvColors.BgHover else DvColors.BgElevated)
-                            .border(
-                                1.dp,
-                                if (selected) DvColors.TextSecondary else DvColors.Hairline,
-                                RoundedCornerShape(6.dp),
-                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) DvColors.BgHover else androidx.compose.ui.graphics.Color.Transparent)
                             .clickable { onFilterChange(key) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -354,7 +349,7 @@ fun ExploreScreen(
                                         text = hit.symbol,
                                         color = DvColors.TextPrimary,
                                         fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
@@ -368,11 +363,11 @@ fun ExploreScreen(
                                         Text(
                                             text = badge,
                                             color = DvColors.TextSecondary,
-                                            fontSize = 10.sp,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .background(DvColors.BgElevated)
-                                                .border(1.dp, DvColors.Hairline, RoundedCornerShape(4.dp))
                                                 .padding(horizontal = 5.dp, vertical = 1.dp),
                                         )
                                     }
@@ -400,8 +395,9 @@ fun ExploreScreen(
                                     Text(
                                         text = Formatters.formatPrice(hit.price),
                                         color = DvColors.TextPrimary,
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.5.sp,
+                                        fontFamily = OpenChartMono,
+                                        fontWeight = FontWeight.Medium,
                                     )
                                 }
                                 Box(

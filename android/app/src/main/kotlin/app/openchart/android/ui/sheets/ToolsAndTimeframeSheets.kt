@@ -65,6 +65,7 @@ import app.openchart.android.ui.components.MagnetIcon
 import app.openchart.android.ui.components.ToolGlyph
 import app.openchart.android.ui.components.TrashIcon
 import app.openchart.android.ui.theme.DvColors
+import app.openchart.android.ui.theme.OpenChartMono
 
 val DRAW_COLOR_PALETTE = listOf(
     0xFFE8ECF2L,
@@ -1427,7 +1428,7 @@ fun PriceAlertSheet(
                         onValueChange = { inputText = it },
                         singleLine = true,
                         cursorBrush = SolidColor(DvColors.TextPrimary),
-                        textStyle = TextStyle(color = DvColors.TextPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace),
+                        textStyle = TextStyle(color = DvColors.TextPrimary, fontSize = 14.sp, fontFamily = OpenChartMono),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

@@ -70,6 +70,7 @@ import app.openchart.android.ui.components.ChartNavIcon
 import app.openchart.android.ui.components.ExploreNavIcon
 import app.openchart.android.ui.components.EyeToggleIcon
 import app.openchart.android.ui.components.FullscreenIcon
+import app.openchart.android.ui.components.IndicatorsIcon
 import app.openchart.android.ui.components.LayersObjectTreeIcon
 import app.openchart.android.ui.components.LockIcon
 import app.openchart.android.ui.components.MagnetIcon
@@ -96,6 +97,7 @@ import app.openchart.android.ui.sheets.ObjectTreeSheet
 import app.openchart.android.ui.sheets.PriceAlertSheet
 import app.openchart.android.ui.sheets.SymbolSearchSheet
 import app.openchart.android.ui.sheets.TimeframePickerSheet
+import app.openchart.android.ui.theme.OpenChartMono
 import app.openchart.android.ui.theme.OpenChartTheme
 import app.openchart.android.ui.theme.DvColors
 
@@ -704,14 +706,15 @@ private fun ChartTabView(
                             text = Formatters.formatPrice(lastCandle.close, analysis?.meta),
                             color = col,
                             fontSize = 14.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = OpenChartMono,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = Formatters.formatChangePct(prevCandle.close, lastCandle.close),
                             color = col,
                             fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = OpenChartMono,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
@@ -1117,17 +1120,14 @@ private fun ChartTabView(
                         PencilToolIcon(color = DvColors.TextPrimary, size = 18.dp)
                     }
 
-                    Text(
-                        text = "fx",
-                        color = DvColors.TextPrimary,
-                        fontSize = 15.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.SemiBold,
+                    Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(onClick = onOpenIndicators)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                    )
+                            .padding(6.dp),
+                    ) {
+                        IndicatorsIcon(color = DvColors.TextPrimary, size = 19.dp)
+                    }
 
                     Box(
                         modifier = Modifier

@@ -34,6 +34,7 @@ import app.openchart.android.data.ChartAnalysis
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.BackArrowIcon
 import app.openchart.android.ui.theme.DvColors
+import app.openchart.android.ui.theme.OpenChartMono
 import java.util.Locale
 import kotlin.math.abs
 
@@ -123,7 +124,7 @@ fun SignalsScreen(
                         text = String.format(Locale.US, "RSI %.1f", rsi.currentMean),
                         color = DvColors.PurpleRsi,
                         fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OpenChartMono,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -253,7 +254,7 @@ fun SignalsScreen(
                                 text = rrText,
                                 color = DvColors.TextPrimary,
                                 fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = OpenChartMono,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(5.dp))
@@ -271,20 +272,20 @@ fun SignalsScreen(
                             text = "Entry ${Formatters.formatPrice(pos.entryPrice, analysis.meta)}",
                             color = DvColors.TextPrimary,
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = OpenChartMono,
                         )
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = String.format(Locale.US, "SL %s (-%.2f%%)", Formatters.formatPrice(pos.stopLoss, analysis.meta), slPct),
                                 color = DvColors.Bear,
                                 fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = OpenChartMono,
                             )
                             Text(
                                 text = String.format(Locale.US, "TP %s (+%.2f%%)", Formatters.formatPrice(pos.takeProfit, analysis.meta), tpPct),
                                 color = DvColors.Bull,
                                 fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = OpenChartMono,
                             )
                         }
                     }
@@ -433,14 +434,14 @@ fun SignalsScreen(
                                 text = "Mid ${Formatters.formatPrice(ob.avg, analysis.meta)}",
                                 color = DvColors.TextSecondary,
                                 fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = OpenChartMono,
                             )
                         }
                         Text(
                             text = "${Formatters.formatPrice(ob.bottom, analysis.meta)} – ${Formatters.formatPrice(ob.top, analysis.meta)}",
                             color = DvColors.TextPrimary,
                             fontSize = 11.5.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = OpenChartMono,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

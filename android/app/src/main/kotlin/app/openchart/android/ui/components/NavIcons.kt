@@ -78,6 +78,10 @@ fun PencilToolIcon(color: Color, size: Dp = 18.dp, contentDescription: String? =
     VectorGlyph(R.drawable.ic_pencil, color, size, contentDescription)
 
 @Composable
+fun IndicatorsIcon(color: Color, size: Dp = 19.dp, contentDescription: String? = "Indicators") =
+    VectorGlyph(R.drawable.ic_indicators, color, size, contentDescription)
+
+@Composable
 fun UndoIcon(color: Color, size: Dp = 18.dp, contentDescription: String? = "Undo") =
     VectorGlyph(R.drawable.ic_undo, color, size, contentDescription)
 

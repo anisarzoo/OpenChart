@@ -75,6 +75,7 @@ import app.openchart.android.ui.components.TickerLogo
 import app.openchart.android.ui.sheets.EntryActionsSheet
 import app.openchart.android.ui.sheets.ManageListsSheet
 import app.openchart.android.ui.theme.DvColors
+import app.openchart.android.ui.theme.OpenChartMono
 import java.util.Locale
 import kotlin.math.abs
 
@@ -319,13 +320,12 @@ fun WatchlistScreen(
                             text = "+ Add Markets",
                             color = DvColors.TextPrimary,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(DvColors.BgElevated)
-                                .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                                 .clickable(onClick = onOpenSearch)
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
                         )
                     }
                 }
@@ -418,7 +418,7 @@ fun WatchlistScreen(
                                             text = entry.symbol,
                                             color = DvColors.TextPrimary,
                                             fontSize = 14.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -470,8 +470,8 @@ fun WatchlistScreen(
                                         Text(
                                             text = Formatters.formatPrice(quote.price, quote.decimals, quote.quotedInUnits),
                                             color = DvColors.TextPrimary,
-                                            fontSize = 14.5.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 14.sp,
+                                            fontFamily = OpenChartMono,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         if (quote.changePct != null) {
@@ -486,8 +486,9 @@ fun WatchlistScreen(
                                                     pct,
                                                 ),
                                                 color = col,
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.5.sp,
+                                                fontFamily = OpenChartMono,
+                                                fontWeight = FontWeight.Medium,
                                             )
                                         }
                                     } else {
@@ -495,7 +496,7 @@ fun WatchlistScreen(
                                             text = "...",
                                             color = DvColors.TextMuted,
                                             fontSize = 13.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = OpenChartMono,
                                         )
                                     }
                                 }

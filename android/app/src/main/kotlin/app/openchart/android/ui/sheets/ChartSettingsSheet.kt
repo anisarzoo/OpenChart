@@ -49,6 +49,7 @@ import app.openchart.android.data.MagnetMode
 import app.openchart.android.data.PriceScaleMode
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.theme.DvColors
+import app.openchart.android.ui.theme.OpenChartMono
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -398,7 +399,7 @@ fun MarketStatusSheet(
                         color = DvColors.TextPrimary,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OpenChartMono,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     LinearProgressIndicator(
