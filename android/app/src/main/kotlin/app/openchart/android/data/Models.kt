@@ -522,6 +522,205 @@ data class PriceAlert(
     val marketKey: String get() = "$sourceSlug:${symbol.uppercase()}"
 }
 
+enum class SignalAlertType(val label: String) {
+    PRICE("Price Alert"),
+    CONSENSUS_BUY("Buy Signal"),
+    CONSENSUS_SELL("Sell Signal"),
+    RSI_OVERBOUGHT("RSI Overbought"),
+    RSI_OVERSOLD("RSI Oversold"),
+    ORDER_BLOCK_TAP("Order Block Tap"),
+    PATTERN_BREAKOUT("Pattern Breakout"),
+}
+
+@Immutable
+data class NotificationPrefs(
+    val enableBuySignals: Boolean = false,
+    val enableSellSignals: Boolean = false,
+    val enableRsiExtreme: Boolean = false,
+    val enableOrderBlockTap: Boolean = false,
+    val enablePatternBreakout: Boolean = false,
+    val flaggedOnly: Boolean = false,
+    val cooldownMinutes: Int = 60,
+    val backgroundChecksEnabled: Boolean = false,
+) {
+    val anySignalEnabled: Boolean
+        get() = enableBuySignals || enableSellSignals || enableRsiExtreme || enableOrderBlockTap || enablePatternBreakout
+
+    val enabledRuleCount: Int
+        get() = listOf(enableBuySignals, enableSellSignals, enableRsiExtreme, enableOrderBlockTap, enablePatternBreakout).count { it }
+}
+
+@Immutable
+data class AlertHistoryEntry(
+    val id: String,
+    val type: SignalAlertType,
+    val sourceSlug: String,
+    val symbol: String,
+    val timeframe: String,
+    val title: String,
+    val message: String,
+    val price: Double?,
+    val timestampMs: Long,
+)
+
+@Immutable
+data class ChartOpenTarget(
+    val sourceSlug: String,
+    val symbol: String,
+    val timeframe: String?,
+    val nonce: Long = System.nanoTime(),
+)
+
+/**
+ * Evaluates closed candles ONLY (never mid-candle flickers) against opt-in signal rules,
+ * honoring per-event deduplication keys and cooldown windows.
+ */
+object SignalNotificationEvaluator {
+    data class Result(
+        val events: List<AlertHistoryEntry>,
+        val updatedDedup: Map<String, Long>,
+    )
+
+    fun evaluate(
+        analysis: ChartAnalysis,
+        prefs: NotificationPrefs,
+        isFlagged: Boolean,
+        dedupState: Map<String, Long>,
+        nowMs: Long,
+    ): Result {
+        if (!prefs.anySignalEnabled) return Result(emptyList(), dedupState)
+        if (prefs.flaggedOnly && !isFlagged) return Result(emptyList(), dedupState)
+        val candles = analysis.candles
+        if (candles.size < 3) return Result(emptyList(), dedupState)
+
+        // Evaluate strictly on the newest CLOSED bar so live forming candles never spam.
+        val closedIdx = candles.lastIndex - 1
+        val prevIdx = closedIdx - 1
+        val bar = candles[closedIdx]
+        val src = analysis.meta.sourceSlug
+        val sym = analysis.meta.symbol
+        val tf = analysis.meta.timeframe
+        val cooldownMs = prefs.cooldownMinutes.coerceAtLeast(0) * 60_000L
+
+        val nextDedup = dedupState.toMutableMap()
+        val emitted = mutableListOf<AlertHistoryEntry>()
+
+        fun tryEmit(
+            type: SignalAlertType,
+            eventKeySuffix: String,
+            title: String,
+            message: String,
+        ) {
+            val barKey = "bar:${type.name}:$src:$sym:$tf:$eventKeySuffix"
+            val coolKey = "cool:${type.name}:$src:$sym:$tf"
+            if (nextDedup.containsKey(barKey)) return
+            val lastFiredAt = nextDedup[coolKey]
+            if (lastFiredAt != null && cooldownMs > 0L && nowMs - lastFiredAt < cooldownMs) return
+            nextDedup[barKey] = nowMs
+            nextDedup[coolKey] = nowMs
+            emitted.add(
+                AlertHistoryEntry(
+                    id = "${type.name}_${sym}_${tf}_${bar.openTime}_$eventKeySuffix",
+                    type = type,
+                    sourceSlug = src,
+                    symbol = sym,
+                    timeframe = tf,
+                    title = title,
+                    message = message,
+                    price = bar.close,
+                    timestampMs = nowMs,
+                ),
+            )
+        }
+
+        // 1. Confirmed Buy / Sell Consensus signal on closed bar
+        if (prefs.enableBuySignals || prefs.enableSellSignals) {
+            val sig = analysis.indicators.consensus.signals.lastOrNull { it.index == closedIdx }
+            if (sig != null) {
+                if (sig.bullish && prefs.enableBuySignals) {
+                    tryEmit(
+                        type = SignalAlertType.CONSENSUS_BUY,
+                        eventKeySuffix = bar.openTime.toString(),
+                        title = "$sym · ${sig.label} ($tf)",
+                        message = "${sig.buyVotes}/${sig.activeCount} indicators bullish at close",
+                    )
+                } else if (!sig.bullish && prefs.enableSellSignals) {
+                    tryEmit(
+                        type = SignalAlertType.CONSENSUS_SELL,
+                        eventKeySuffix = bar.openTime.toString(),
+                        title = "$sym · ${sig.label} ($tf)",
+                        message = "${sig.sellVotes}/${sig.activeCount} indicators bearish at close",
+                    )
+                }
+            }
+        }
+
+        // 2. RSI Multi crossing into Overbought / Oversold on closed bar
+        if (prefs.enableRsiExtreme) {
+            val rsi = analysis.indicators.rsiMulti
+            val cur = rsi.mean.getOrNull(closedIdx)
+            val prev = rsi.mean.getOrNull(prevIdx)
+            if (cur != null && prev != null && cur.isFinite() && prev.isFinite()) {
+                if (cur >= rsi.overbought && prev < rsi.overbought) {
+                    tryEmit(
+                        type = SignalAlertType.RSI_OVERBOUGHT,
+                        eventKeySuffix = bar.openTime.toString(),
+                        title = "$sym · RSI Overbought ($tf)",
+                        message = String.format(java.util.Locale.US, "RSI crossed %.1f (above %.0f)", cur, rsi.overbought),
+                    )
+                } else if (cur <= rsi.oversold && prev > rsi.oversold) {
+                    tryEmit(
+                        type = SignalAlertType.RSI_OVERSOLD,
+                        eventKeySuffix = bar.openTime.toString(),
+                        title = "$sym · RSI Oversold ($tf)",
+                        message = String.format(java.util.Locale.US, "RSI crossed %.1f (below %.0f)", cur, rsi.oversold),
+                    )
+                }
+            }
+        }
+
+        // 3. Price tapping an unmitigated Order Block zone on closed bar
+        if (prefs.enableOrderBlockTap) {
+            val obs = analysis.indicators.orderBlocks.bullish + analysis.indicators.orderBlocks.bearish
+            val tapped = obs.firstOrNull { ob ->
+                !ob.mitigated && ob.startIdx < closedIdx && bar.low <= ob.top && bar.high >= ob.bottom
+            }
+            if (tapped != null) {
+                val side = if (tapped.bullish) "Bullish OB" else "Bearish OB"
+                val obAnchorTime = candles.getOrNull(tapped.startIdx)?.openTime ?: tapped.startIdx.toLong()
+                tryEmit(
+                    type = SignalAlertType.ORDER_BLOCK_TAP,
+                    eventKeySuffix = "${obAnchorTime}_${bar.openTime}",
+                    title = "$sym · $side Tapped ($tf)",
+                    message = "Closed bar touched active $side zone",
+                )
+            }
+        }
+
+        // 4. Confirmed Major Chart Pattern Breakout
+        if (prefs.enablePatternBreakout) {
+            val confirmed = analysis.indicators.patterns.firstOrNull { it.confirmed }
+            if (confirmed != null) {
+                val patAnchorTime = candles.getOrNull(confirmed.anchorIdx)?.openTime ?: confirmed.anchorIdx.toLong()
+                tryEmit(
+                    type = SignalAlertType.PATTERN_BREAKOUT,
+                    eventKeySuffix = "${confirmed.name}_$patAnchorTime",
+                    title = "$sym · ${confirmed.name} Breakout ($tf)",
+                    message = "Breakout confirmed (${confirmed.bias})",
+                )
+            }
+        }
+
+        // Bound dedup table to keep SharedPreferences tiny.
+        val pruned = if (nextDedup.size > 400) {
+            nextDedup.entries.sortedByDescending { it.value }.take(300).associate { it.key to it.value }
+        } else {
+            nextDedup
+        }
+        return Result(emitted, pruned)
+    }
+}
+
 object ChartSeriesMath {
     fun computeHeikinAshi(candles: List<Candle>): List<Candle> {
         if (candles.isEmpty()) return emptyList()

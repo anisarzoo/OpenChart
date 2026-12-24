@@ -1,19 +1,31 @@
 package app.openchart.android.ui.main
 
 import androidx.compose.ui.geometry.Offset
+import app.openchart.android.data.ActivePosition
 import app.openchart.android.data.AppTab
 import app.openchart.android.data.Candle
+import app.openchart.android.data.ChartAnalysis
 import app.openchart.android.data.ChartDrawing
+import app.openchart.android.data.ChartPattern
 import app.openchart.android.data.ChartPoint
 import app.openchart.android.data.ChartSeriesMath
 import app.openchart.android.data.ChartType
+import app.openchart.android.data.ConsensusSignal
+import app.openchart.android.data.ConsensusSummary
 import app.openchart.android.data.DrawToolType
+import app.openchart.android.data.IndicatorBundle
 import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.data.MagnetMode
+import app.openchart.android.data.NotificationPrefs
+import app.openchart.android.data.OrderBlockBox
+import app.openchart.android.data.OrderBlockSet
 import app.openchart.android.data.PriceAlert
 import app.openchart.android.data.PriceAlertEvaluator
 import app.openchart.android.data.PriceScaleMode
 import app.openchart.android.data.PriceScaleTransform
+import app.openchart.android.data.RsiMultiResult
+import app.openchart.android.data.SignalAlertType
+import app.openchart.android.data.SignalNotificationEvaluator
 import app.openchart.android.data.SymbolMeta
 import app.openchart.android.data.TabBackStack
 import app.openchart.android.data.WatchlistEntry
@@ -434,5 +446,183 @@ class MainScreenViewModelTest {
         )
         assertEquals(listOf("ETHUSDT", "NOQUOTE"), WatchlistSorter.sort(items, quotes, WatchlistSort.PRICE).map { it.symbol })
         assertEquals(listOf("ETHUSDT", "NOQUOTE"), WatchlistSorter.sort(items, quotes, WatchlistSort.CHANGE_PCT).map { it.symbol })
+    }
+
+    private fun sampleAnalysis(
+        candles: List<Candle>,
+        signals: List<ConsensusSignal> = emptyList(),
+        rsiMean: List<Double?> = List(candles.size) { 50.0 },
+        bullObs: List<OrderBlockBox> = emptyList(),
+        patterns: List<ChartPattern> = emptyList(),
+    ): ChartAnalysis {
+        val meta = SymbolMeta(
+            sourceSlug = "BINANCE",
+            sourceName = "Binance",
+            symbol = "BTCUSDT.P",
+            shortName = "BTCUSDT.P",
+            baseAsset = "BTC",
+            quoteAsset = "USDT",
+            decimals = 2,
+            quotedInUnits = false,
+            isPrediction = false,
+            timeframe = "1h",
+            timeframeMs = 3_600_000L,
+            streamsLive = true,
+        )
+        return ChartAnalysis(
+            meta = meta,
+            candles = candles,
+            indicators = IndicatorBundle(
+                ema20 = List(candles.size) { null },
+                ema50 = List(candles.size) { null },
+                ema200 = List(candles.size) { null },
+                supertrend = emptyList(),
+                orderBlocks = OrderBlockSet(5, 3, 3, "Wick", bullObs, emptyList()),
+                rsiMulti = RsiMultiResult(
+                    length = 21,
+                    steps = 7,
+                    overbought = 80.0,
+                    oversold = 20.0,
+                    mean = rsiMean,
+                    fast = rsiMean,
+                    currentMean = rsiMean.lastOrNull() ?: 50.0,
+                    currentFast = rsiMean.lastOrNull() ?: 50.0,
+                    overboughtPct = 0.0,
+                    oversoldPct = 0.0,
+                    obBars = emptySet(),
+                    osBars = emptySet(),
+                ),
+                patterns = patterns,
+                consensus = ConsensusSummary(
+                    verdict = "NEUTRAL",
+                    buyVotes = 0,
+                    sellVotes = 0,
+                    activeCount = 16,
+                    winRatePct = null,
+                    closedTrades = 0,
+                    position = ActivePosition("FLAT", 0.0, 0.0, 0.0),
+                    cells = emptyList(),
+                    signals = signals,
+                ),
+            ),
+            mode = "streaming",
+        )
+    }
+
+    @Test
+    fun signalEvaluator_defaultsOptInAndIgnoresFormingBar() {
+        val defaults = NotificationPrefs()
+        assertTrue(!defaults.anySignalEnabled)
+        assertTrue(!defaults.backgroundChecksEnabled)
+
+        val tf = 3_600_000L
+        val candles = List(4) { i ->
+            Candle(1_000L + i * tf, 1_000L + (i + 1) * tf, 100.0, 105.0, 95.0, 102.0, 10.0)
+        }
+        // Signal strictly on forming bar (lastIndex == 3) MUST be ignored.
+        val formingSig = ConsensusSignal(
+            index = 3, label = "STRONG BUY", bullish = true, strong = true,
+            price = 102.0, buyVotes = 12, sellVotes = 1, activeCount = 16, stopLoss = 95.0, takeProfit = 115.0,
+        )
+        val res = SignalNotificationEvaluator.evaluate(
+            analysis = sampleAnalysis(candles, signals = listOf(formingSig)),
+            prefs = NotificationPrefs(enableBuySignals = true, enableSellSignals = true),
+            isFlagged = true,
+            dedupState = emptyMap(),
+            nowMs = 10_000L,
+        )
+        assertTrue(res.events.isEmpty())
+    }
+
+    @Test
+    fun signalEvaluator_emitsClosedBarSignalsAndRespectsFlaggedOnly() {
+        val tf = 3_600_000L
+        val candles = listOf(
+            Candle(0L, tf, 100.0, 102.0, 98.0, 100.0, 10.0),
+            Candle(tf, 2 * tf, 100.0, 103.0, 99.0, 101.0, 10.0),
+            Candle(2 * tf, 3 * tf, 101.0, 106.0, 99.5, 105.0, 10.0), // closedIdx = 2
+            Candle(3 * tf, 4 * tf, 105.0, 107.0, 104.0, 106.0, 5.0), // formingIdx = 3
+        )
+        val buySig = ConsensusSignal(
+            index = 2, label = "BUY", bullish = true, strong = false,
+            price = 105.0, buyVotes = 10, sellVotes = 2, activeCount = 16, stopLoss = 98.0, takeProfit = 115.0,
+        )
+        val ob = OrderBlockBox(bullish = true, startIdx = 0, endIdx = 2, top = 100.5, bottom = 98.0, avg = 99.25, mitigated = false, volume = 10.0)
+        val pat = ChartPattern(name = "Falling Wedge", bias = "bullish", anchorIdx = 1, anchorPrice = 101.0, segments = emptyList(), confirmed = true)
+        val analysis = sampleAnalysis(
+            candles = candles,
+            signals = listOf(buySig),
+            rsiMean = listOf(50.0, 78.0, 82.5, 83.0), // crossed above 80 at closedIdx = 2
+            bullObs = listOf(ob),
+            patterns = listOf(pat),
+        )
+        val allOn = NotificationPrefs(
+            enableBuySignals = true,
+            enableSellSignals = true,
+            enableRsiExtreme = true,
+            enableOrderBlockTap = true,
+            enablePatternBreakout = true,
+            flaggedOnly = true,
+            cooldownMinutes = 60,
+        )
+
+        // Suppressed when unflagged
+        assertTrue(SignalNotificationEvaluator.evaluate(analysis, allOn, isFlagged = false, emptyMap(), 100_000L).events.isEmpty())
+
+        // Emits all 4 confirmed events when flagged
+        val first = SignalNotificationEvaluator.evaluate(analysis, allOn, isFlagged = true, emptyMap(), 100_000L)
+        assertEquals(
+            setOf(
+                SignalAlertType.CONSENSUS_BUY,
+                SignalAlertType.RSI_OVERBOUGHT,
+                SignalAlertType.ORDER_BLOCK_TAP,
+                SignalAlertType.PATTERN_BREAKOUT,
+            ),
+            first.events.map { it.type }.toSet(),
+        )
+
+        // Re-evaluating same closed bar emits nothing (dedup)
+        val second = SignalNotificationEvaluator.evaluate(analysis, allOn, isFlagged = true, first.updatedDedup, 120_000L)
+        assertTrue(second.events.isEmpty())
+
+        // Prepending an older candle shifts indices, but openTime-anchored pattern dedup still prevents re-fire!
+        val shiftedCandles = listOf(Candle(-tf, 0L, 99.0, 100.0, 98.0, 100.0, 8.0)) + candles
+        val shiftedPat = pat.copy(anchorIdx = 2)
+        val shiftedAnalysis = sampleAnalysis(
+            candles = shiftedCandles,
+            patterns = listOf(shiftedPat),
+        )
+        val afterShift = SignalNotificationEvaluator.evaluate(
+            analysis = shiftedAnalysis,
+            prefs = NotificationPrefs(enablePatternBreakout = true, cooldownMinutes = 0),
+            isFlagged = true,
+            dedupState = first.updatedDedup,
+            nowMs = 200_000L,
+        )
+        assertTrue(afterShift.events.isEmpty())
+    }
+
+    @Test
+    fun signalEvaluator_honorsCooldownAndAllowsAfterExpiry() {
+        val tf = 3_600_000L
+        val candlesA = List(4) { i ->
+            Candle(i * tf, (i + 1) * tf, 100.0, 102.0, 98.0, 100.0, 10.0)
+        }
+        val rsiOversold = listOf(35.0, 22.0, 18.0, 19.0)
+        val prefs = NotificationPrefs(enableRsiExtreme = true, cooldownMinutes = 60)
+
+        val r1 = SignalNotificationEvaluator.evaluate(sampleAnalysis(candlesA, rsiMean = rsiOversold), prefs, true, emptyMap(), 1_000_000L)
+        assertEquals(listOf(SignalAlertType.RSI_OVERSOLD), r1.events.map { it.type })
+
+        // New closed bar 30 minutes later: blocked by 60-min cooldown
+        val candlesB = List(4) { i ->
+            Candle((i + 10) * tf, (i + 11) * tf, 100.0, 102.0, 98.0, 100.0, 10.0)
+        }
+        val r2 = SignalNotificationEvaluator.evaluate(sampleAnalysis(candlesB, rsiMean = rsiOversold), prefs, true, r1.updatedDedup, 1_000_000L + 30 * 60_000L)
+        assertTrue(r2.events.isEmpty())
+
+        // Same new bar 61 minutes later: allowed
+        val r3 = SignalNotificationEvaluator.evaluate(sampleAnalysis(candlesB, rsiMean = rsiOversold), prefs, true, r1.updatedDedup, 1_000_000L + 61 * 60_000L)
+        assertEquals(listOf(SignalAlertType.RSI_OVERSOLD), r3.events.map { it.type })
     }
 }

@@ -109,4 +109,7 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+  // Background work (opt-in periodic alert checks)
+  implementation(libs.androidx.work.runtime.ktx)
 }

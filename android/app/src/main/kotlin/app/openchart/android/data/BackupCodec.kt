@@ -12,6 +12,7 @@ data class OpenChartBackup(
     val themeMode: AppThemeMode,
     val watchlistSort: WatchlistSort,
     val priceAlerts: List<PriceAlert>,
+    val notificationPrefs: NotificationPrefs = NotificationPrefs(),
 )
 
 object BackupCodec {
@@ -27,6 +28,7 @@ object BackupCodec {
             put("settings", encodeSettings(backup.settings))
             put("drawingPrefs", encodeDrawingPrefs(backup.drawingPrefs))
             put("alerts", encodeAlerts(backup.priceAlerts))
+            put("notificationPrefs", encodeNotificationPrefs(backup.notificationPrefs))
             val drawingsObj = JSONObject()
             for ((marketKey, list) in backup.drawingsByMarket) {
                 if (list.isNotEmpty()) {
@@ -52,6 +54,7 @@ object BackupCodec {
         val themeMode = AppThemeMode.entries.firstOrNull { it.name == root.optString("themeMode") } ?: AppThemeMode.DARK
         val watchlistSort = WatchlistSort.entries.firstOrNull { it.name == root.optString("watchlistSort") } ?: WatchlistSort.CUSTOM
         val alerts = root.optJSONArray("alerts")?.let(::decodeAlerts).orEmpty()
+        val notificationPrefs = root.optJSONObject("notificationPrefs")?.let(::decodeNotificationPrefs) ?: NotificationPrefs()
         val drawingsByMarket = mutableMapOf<String, List<ChartDrawing>>()
         val dObj = root.optJSONObject("drawingsByMarket")
         if (dObj != null) {
@@ -71,6 +74,7 @@ object BackupCodec {
             themeMode = themeMode,
             watchlistSort = watchlistSort,
             priceAlerts = alerts,
+            notificationPrefs = notificationPrefs,
         )
     }
 
@@ -232,6 +236,28 @@ object BackupCodec {
             )
         }
     }
+
+    internal fun encodeNotificationPrefs(np: NotificationPrefs): JSONObject = JSONObject().apply {
+        put("buy", np.enableBuySignals)
+        put("sell", np.enableSellSignals)
+        put("rsi", np.enableRsiExtreme)
+        put("obTap", np.enableOrderBlockTap)
+        put("pattern", np.enablePatternBreakout)
+        put("flaggedOnly", np.flaggedOnly)
+        put("cooldownMin", np.cooldownMinutes.coerceAtLeast(0))
+        put("bgChecks", np.backgroundChecksEnabled)
+    }
+
+    internal fun decodeNotificationPrefs(o: JSONObject): NotificationPrefs = NotificationPrefs(
+        enableBuySignals = o.optBoolean("buy", false),
+        enableSellSignals = o.optBoolean("sell", false),
+        enableRsiExtreme = o.optBoolean("rsi", false),
+        enableOrderBlockTap = o.optBoolean("obTap", false),
+        enablePatternBreakout = o.optBoolean("pattern", false),
+        flaggedOnly = o.optBoolean("flaggedOnly", false),
+        cooldownMinutes = o.optInt("cooldownMin", 60).coerceAtLeast(0),
+        backgroundChecksEnabled = o.optBoolean("bgChecks", false),
+    )
 
     private fun encodeSettings(s: IndicatorSettings): JSONObject = JSONObject().apply {
         val st = s.style

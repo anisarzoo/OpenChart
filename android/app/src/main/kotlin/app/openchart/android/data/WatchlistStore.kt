@@ -268,6 +268,89 @@ class WatchlistStore(context: Context) {
         prefs.edit().putString(KEY_PRICE_ALERTS, BackupCodec.encodeAlerts(alerts).toString()).apply()
     }
 
+    fun loadNotificationPrefs(): NotificationPrefs {
+        val raw = prefs.getString(KEY_NOTIFICATION_PREFS, null) ?: return NotificationPrefs()
+        return runCatching { BackupCodec.decodeNotificationPrefs(JSONObject(raw)) }.getOrDefault(NotificationPrefs())
+    }
+
+    fun saveNotificationPrefs(np: NotificationPrefs) {
+        prefs.edit().putString(KEY_NOTIFICATION_PREFS, BackupCodec.encodeNotificationPrefs(np).toString()).apply()
+    }
+
+    fun loadAlertHistory(): List<AlertHistoryEntry> {
+        val raw = prefs.getString(KEY_ALERT_HISTORY, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val type = SignalAlertType.entries.firstOrNull { it.name == o.optString("type") } ?: SignalAlertType.PRICE
+                    val price = if (o.isNull("price")) null else o.optDouble("price", Double.NaN).takeIf { it.isFinite() }
+                    add(
+                        AlertHistoryEntry(
+                            id = o.optString("id"),
+                            type = type,
+                            sourceSlug = o.optString("source"),
+                            symbol = o.optString("symbol"),
+                            timeframe = o.optString("tf", ""),
+                            title = o.optString("title"),
+                            message = o.optString("message"),
+                            price = price,
+                            timestampMs = o.optLong("ts", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveAlertHistory(entries: List<AlertHistoryEntry>) {
+        val arr = JSONArray()
+        for (e in entries.take(MAX_ALERT_HISTORY)) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", e.id)
+                    put("type", e.type.name)
+                    put("source", e.sourceSlug)
+                    put("symbol", e.symbol)
+                    put("tf", e.timeframe)
+                    put("title", e.title)
+                    put("message", e.message)
+                    if (e.price != null && e.price.isFinite()) put("price", e.price) else put("price", JSONObject.NULL)
+                    put("ts", e.timestampMs)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_ALERT_HISTORY, arr.toString()).apply()
+    }
+
+    fun loadSignalDedup(): Map<String, Long> {
+        val raw = prefs.getString(KEY_SIGNAL_DEDUP, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val out = mutableMapOf<String, Long>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = obj.optLong(k, 0L)
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveSignalDedup(map: Map<String, Long>) {
+        val pruned = if (map.size > 400) {
+            map.entries.sortedByDescending { it.value }.take(300)
+        } else {
+            map.entries
+        }
+        val obj = JSONObject()
+        for ((k, v) in pruned) {
+            obj.put(k, v)
+        }
+        prefs.edit().putString(KEY_SIGNAL_DEDUP, obj.toString()).apply()
+    }
+
     fun loadAllDrawings(): Map<String, List<ChartDrawing>> {
         val prefix = "drawings_"
         val out = mutableMapOf<String, List<ChartDrawing>>()
@@ -510,6 +593,10 @@ class WatchlistStore(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_WATCHLIST_SORT = "watchlist_sort"
         private const val KEY_PRICE_ALERTS = "price_alerts_v1"
+        private const val KEY_NOTIFICATION_PREFS = "notification_prefs_v1"
+        private const val KEY_ALERT_HISTORY = "alert_history_v1"
+        private const val KEY_SIGNAL_DEDUP = "signal_dedup_v1"
+        private const val MAX_ALERT_HISTORY = 100
 
         val DEFAULT_LISTS = listOf(
             WatchlistList(

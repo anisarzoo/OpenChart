@@ -7,7 +7,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.openchart.android.data.AlertNotifier
 import app.openchart.android.data.AppTab
 import app.openchart.android.data.ChartDrawing
+import app.openchart.android.data.ChartOpenTarget
 import app.openchart.android.data.ChartPoint
 import app.openchart.android.data.DrawToolType
 import app.openchart.android.data.IndicatorSettings
@@ -99,14 +104,18 @@ private data class AlertDraft(val sourceSlug: String, val symbol: String, val cu
 @Composable
 fun MainScreen(
     modifier: Modifier = Modifier,
+    deepLink: ChartOpenTarget? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     viewModel: MainScreenViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val hideBottomNav = state.isFullscreen || (isLandscape && state.activeTab == AppTab.CHART)
     val haptics = LocalHapticFeedback.current
+    var hasNotifPermission by remember { mutableStateOf(AlertNotifier.hasPermission(context)) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showTimeframeSheet by remember { mutableStateOf(false) }
     var showToolsSheet by remember { mutableStateOf(false) }
@@ -119,7 +128,26 @@ fun MainScreen(
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { granted ->
+        hasNotifPermission = granted || AlertNotifier.hasPermission(context)
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifPermission = AlertNotifier.hasPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(deepLink?.nonce) {
+        if (deepLink != null) {
+            viewModel.openFromDeepLink(deepLink)
+            onDeepLinkConsumed()
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -327,6 +355,7 @@ fun MainScreen(
                                             currentPrice = price,
                                         )
                                     },
+                                    onUpdatePriceAlert = viewModel::updatePriceAlertTarget,
                                     onSelectDrawing = viewModel::selectDrawing,
                                     onEraseDrawing = viewModel::deleteDrawing,
                                     onCommitNewDrawing = viewModel::commitNewDrawing,
@@ -368,14 +397,32 @@ fun MainScreen(
                                 ProfileScreen(
                                     themeMode = state.themeMode,
                                     alerts = state.priceAlerts,
+                                    alertHistory = state.alertHistory,
+                                    notificationPrefs = state.notificationPrefs,
+                                    hasNotificationPermission = hasNotifPermission,
                                     backupStatus = state.backupStatus,
                                     savedCmcKey = viewModel.getApiKey("cmc").first,
                                     savedTiingoKey = viewModel.getApiKey("tiingo").first,
                                     savedAlpacaKeys = viewModel.getApiKey("alpaca"),
                                     savedOandaKeys = viewModel.getApiKey("oanda"),
                                     onThemeModeChange = viewModel::setThemeMode,
+                                    onNotificationPrefsChange = { next ->
+                                        val turnedOnSomething = (!state.notificationPrefs.anySignalEnabled && next.anySignalEnabled) ||
+                                            (!state.notificationPrefs.backgroundChecksEnabled && next.backgroundChecksEnabled)
+                                        if (turnedOnSomething && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlertNotifier.hasPermission(context)) {
+                                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        viewModel.updateNotificationPrefs(next)
+                                    },
+                                    onRequestNotificationPermission = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    },
                                     onRearmAlert = viewModel::rearmPriceAlert,
                                     onDeleteAlert = viewModel::deletePriceAlert,
+                                    onClearAlertHistory = viewModel::clearAlertHistory,
+                                    onOpenChartTarget = viewModel::openFromDeepLink,
                                     onExportBackup = { exportLauncher.launch("openchart-backup.json") },
                                     onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
                                     onSaveApiKey = viewModel::saveApiKey,
@@ -552,6 +599,7 @@ private fun ChartTabView(
     onToggleFullscreen: () -> Unit,
     hideChrome: Boolean,
     onQuickPriceAlert: (Double) -> Unit,
+    onUpdatePriceAlert: (String, Double) -> Unit,
     onSelectDrawing: (String?) -> Unit,
     onEraseDrawing: (String) -> Unit,
     onCommitNewDrawing: (DrawToolType, List<ChartPoint>) -> Unit,
@@ -830,6 +878,7 @@ private fun ChartTabView(
                         onUpdateSettings = onUpdateSettings,
                         onQuickHorizontalLine = onQuickHorizontalLine,
                         onQuickPriceAlert = onQuickPriceAlert,
+                        onUpdatePriceAlert = onUpdatePriceAlert,
                         onLoadOlderHistory = onLoadOlderHistory,
                         modifier = Modifier.fillMaxSize(),
                     )

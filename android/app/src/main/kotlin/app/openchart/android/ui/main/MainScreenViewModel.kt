@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.openchart.android.data.AlertCheckWorker
+import app.openchart.android.data.AlertHistoryEntry
 import app.openchart.android.data.AlertNotifier
 import app.openchart.android.data.AppTab
 import app.openchart.android.data.AppThemeMode
 import app.openchart.android.data.BackupCodec
 import app.openchart.android.data.ChartAnalysis
 import app.openchart.android.data.ChartDrawing
+import app.openchart.android.data.ChartOpenTarget
 import app.openchart.android.data.ChartPoint
 import app.openchart.android.data.DrawToolType
 import app.openchart.android.data.DrawingPreferences
@@ -18,11 +21,14 @@ import app.openchart.android.data.IndicatorParams
 import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.data.MagnetMode
 import app.openchart.android.data.NetworkMonitor
+import app.openchart.android.data.NotificationPrefs
 import app.openchart.android.data.OpenChartBackup
 import app.openchart.android.data.PriceAlert
 import app.openchart.android.data.PriceAlertEvaluator
 import app.openchart.android.data.RustBridge
 import app.openchart.android.data.SearchHit
+import app.openchart.android.data.SignalAlertType
+import app.openchart.android.data.SignalNotificationEvaluator
 import app.openchart.android.data.TabBackStack
 import app.openchart.android.data.WatchlistEntry
 import app.openchart.android.data.WatchlistList
@@ -84,6 +90,8 @@ data class MainUiState(
     val isFullscreen: Boolean = false,
     val toolStyleDefaults: Map<DrawToolType, DrawingStylePreset> = emptyMap(),
     val priceAlerts: List<PriceAlert> = emptyList(),
+    val notificationPrefs: NotificationPrefs = NotificationPrefs(),
+    val alertHistory: List<AlertHistoryEntry> = emptyList(),
     val activeAlertBanner: String? = null,
     val backupStatus: String? = null,
     val isOnline: Boolean = true,
@@ -125,9 +133,14 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val themeMode = store.loadThemeMode()
         val watchlistSort = store.loadWatchlistSort()
         val priceAlerts = store.loadPriceAlerts()
+        val notificationPrefs = store.loadNotificationPrefs()
+        val alertHistory = store.loadAlertHistory()
         val toolStyles = store.loadToolStyles()
         val initialKey = "$savedSource:${savedSymbol.uppercase()}"
         val initialDrawings = store.loadDrawings(initialKey)
+        if (notificationPrefs.backgroundChecksEnabled) {
+            AlertCheckWorker.schedule(application, true)
+        }
 
         _uiState.update {
             it.copy(
@@ -141,6 +154,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 themeMode = themeMode,
                 watchlistSort = watchlistSort,
                 priceAlerts = priceAlerts,
+                notificationPrefs = notificationPrefs,
+                alertHistory = alertHistory,
                 toolStyleDefaults = toolStyles,
                 drawings = initialDrawings,
             )
@@ -379,6 +394,55 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(priceAlerts = next) }
     }
 
+    fun updatePriceAlertTarget(id: String, newPrice: Double) {
+        if (!newPrice.isFinite() || newPrice <= 0.0) return
+        val st = _uiState.value
+        val next = st.priceAlerts.map { alert ->
+            if (alert.id != id) {
+                alert
+            } else {
+                val refPrice = if (alert.marketKey == st.activeMarketKey) {
+                    st.analysis?.candles?.lastOrNull()?.close
+                } else {
+                    st.quotes[alert.marketKey]?.price
+                }
+                val nextAbove = if (refPrice != null && refPrice.isFinite()) newPrice >= refPrice else alert.above
+                alert.copy(
+                    targetPrice = newPrice,
+                    above = nextAbove,
+                    triggered = false,
+                    triggeredAtMs = null,
+                )
+            }
+        }
+        store.savePriceAlerts(next)
+        _uiState.update { it.copy(priceAlerts = next) }
+    }
+
+    fun updateNotificationPrefs(prefs: NotificationPrefs) {
+        store.saveNotificationPrefs(prefs)
+        AlertCheckWorker.schedule(getApplication(), prefs.backgroundChecksEnabled)
+        _uiState.update { it.copy(notificationPrefs = prefs) }
+    }
+
+    fun clearAlertHistory() {
+        store.saveAlertHistory(emptyList())
+        _uiState.update { it.copy(alertHistory = emptyList()) }
+    }
+
+    fun openFromDeepLink(target: ChartOpenTarget) {
+        val tf = target.timeframe?.takeIf { it.isNotBlank() } ?: _uiState.value.timeframe
+        _uiState.update { st ->
+            val (nextTab, nextStack) = TabBackStack.navigateToMarket(st.activeTab, st.tabBackStack)
+            st.copy(
+                activeTab = nextTab,
+                tabBackStack = nextStack,
+                showConsensusScreen = false,
+            )
+        }
+        loadChart(target.sourceSlug, target.symbol, tf)
+    }
+
     fun dismissAlertBanner() {
         _uiState.update { it.copy(activeAlertBanner = null) }
     }
@@ -393,6 +457,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             themeMode = st.themeMode,
             watchlistSort = st.watchlistSort,
             priceAlerts = st.priceAlerts,
+            notificationPrefs = st.notificationPrefs,
         )
         return BackupCodec.encode(backup)
     }
@@ -406,6 +471,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             store.saveThemeMode(backup.themeMode)
             store.saveWatchlistSort(backup.watchlistSort)
             store.savePriceAlerts(backup.priceAlerts)
+            store.saveNotificationPrefs(backup.notificationPrefs)
+            AlertCheckWorker.schedule(getApplication(), backup.notificationPrefs.backgroundChecksEnabled)
 
             val st = _uiState.value
             val nextListId = if (st.selectedListId == "FLAGGED" || backup.lists.any { it.id == st.selectedListId }) {
@@ -427,6 +494,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     themeMode = backup.themeMode,
                     watchlistSort = backup.watchlistSort,
                     priceAlerts = backup.priceAlerts,
+                    notificationPrefs = backup.notificationPrefs,
                     backupStatus = "Backup restored (${backup.lists.size} lists, ${backup.priceAlerts.size} alerts).",
                 )
             }
@@ -441,20 +509,73 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun evaluateAlerts(pricesByKey: Map<String, Double>) {
-        val current = _uiState.value.priceAlerts
+        val st = _uiState.value
+        val current = st.priceAlerts
         if (current.isEmpty() || pricesByKey.isEmpty()) return
-        val (updated, fired) = PriceAlertEvaluator.evaluate(current, pricesByKey, System.currentTimeMillis())
+        val nowMs = System.currentTimeMillis()
+        val (updated, fired) = PriceAlertEvaluator.evaluate(current, pricesByKey, nowMs)
         if (fired.isNotEmpty()) {
             store.savePriceAlerts(updated)
             val app = getApplication<Application>()
-            fired.forEach { AlertNotifier.notifyTriggered(app, it) }
+            val newEntries = fired.map { alert ->
+                val tf = if (alert.marketKey == st.activeMarketKey) st.timeframe else ""
+                val dir = if (alert.above) "crossed above" else "crossed below"
+                AlertHistoryEntry(
+                    id = "price_${alert.id}_$nowMs",
+                    type = SignalAlertType.PRICE,
+                    sourceSlug = alert.sourceSlug,
+                    symbol = alert.symbol,
+                    timeframe = tf,
+                    title = "${alert.symbol} Price Alert",
+                    message = "${alert.symbol} (${alert.sourceSlug}) $dir ${Formatters.formatPrice(alert.targetPrice)}",
+                    price = alert.targetPrice,
+                    timestampMs = nowMs,
+                ).also { entry -> AlertNotifier.notifyEvent(app, entry) }
+            }
+            val mergedHistory = (newEntries + st.alertHistory).take(100)
+            store.saveAlertHistory(mergedHistory)
             val first = fired.first()
             val banner = if (fired.size == 1) {
                 "Alert hit: ${first.symbol} ${if (first.above) "≥" else "≤"} ${Formatters.formatPrice(first.targetPrice)}"
             } else {
                 "${fired.size} price alerts hit (incl. ${first.symbol})"
             }
-            _uiState.update { it.copy(priceAlerts = updated, activeAlertBanner = banner) }
+            _uiState.update {
+                it.copy(
+                    priceAlerts = updated,
+                    alertHistory = mergedHistory,
+                    activeAlertBanner = banner,
+                )
+            }
+        }
+    }
+
+    private fun evaluateChartSignals(analysis: ChartAnalysis) {
+        val st = _uiState.value
+        val prefs = st.notificationPrefs
+        if (!prefs.anySignalEnabled) return
+        val marketKey = "${analysis.meta.sourceSlug}:${analysis.meta.symbol.uppercase()}"
+        val isFlagged = st.lists.any { list -> list.items.any { it.key == marketKey && it.flagged } }
+        val dedup = store.loadSignalDedup()
+        val nowMs = System.currentTimeMillis()
+        val result = SignalNotificationEvaluator.evaluate(
+            analysis = analysis,
+            prefs = prefs,
+            isFlagged = isFlagged,
+            dedupState = dedup,
+            nowMs = nowMs,
+        )
+        if (result.updatedDedup != dedup) {
+            store.saveSignalDedup(result.updatedDedup)
+        }
+        if (result.events.isNotEmpty()) {
+            val app = getApplication<Application>()
+            result.events.forEach { AlertNotifier.notifyEvent(app, it) }
+            val mergedHistory = (result.events + _uiState.value.alertHistory).take(100)
+            store.saveAlertHistory(mergedHistory)
+            val first = result.events.first()
+            val banner = if (result.events.size == 1) first.title else "${result.events.size} signal alerts (incl. ${first.symbol})"
+            _uiState.update { it.copy(alertHistory = mergedHistory, activeAlertBanner = banner) }
         }
     }
 
@@ -964,6 +1085,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 analysis.candles.lastOrNull()?.close?.let { price ->
                     evaluateAlerts(mapOf(resolvedKey to price))
                 }
+                evaluateChartSignals(analysis)
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -1000,10 +1122,14 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                         }
                     }
                     if (poll.changed && poll.candles != null) {
-                        val meta = _uiState.value.analysis?.meta
+                        val latestAnalysis = _uiState.value.analysis
+                        val meta = latestAnalysis?.meta
                         val price = poll.candles.lastOrNull()?.close
                         if (meta != null && price != null) {
                             evaluateAlerts(mapOf("${meta.sourceSlug}:${meta.symbol.uppercase()}" to price))
+                        }
+                        if (latestAnalysis != null) {
+                            evaluateChartSignals(latestAnalysis)
                         }
                     }
                 }

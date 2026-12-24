@@ -133,6 +133,7 @@ fun ChartCanvas(
     onUpdateSettings: (IndicatorSettings) -> Unit = {},
     onQuickHorizontalLine: (Double) -> Unit = {},
     onQuickPriceAlert: (Double) -> Unit = {},
+    onUpdatePriceAlert: (String, Double) -> Unit = { _, _ -> },
     onLoadOlderHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -168,6 +169,8 @@ fun ChartCanvas(
     var liveSnapOffset by remember { mutableStateOf<Offset?>(null) }
     var freehandStroke by remember { mutableStateOf<List<ChartPoint>>(emptyList()) }
     var measurePoints by remember { mutableStateOf<Pair<ChartPoint, ChartPoint>?>(null) }
+    var liveDragAlertId by remember { mutableStateOf<String?>(null) }
+    var liveDragAlertPrice by remember { mutableStateOf<Double?>(null) }
 
     LaunchedEffect(analysis.meta.symbol, analysis.meta.timeframe) {
         while (true) {
@@ -189,6 +192,8 @@ fun ChartCanvas(
         liveSnapOffset = null
         freehandStroke = emptyList()
         measurePoints = null
+        liveDragAlertId = null
+        liveDragAlertPrice = null
     }
 
     LaunchedEffect(activeTool) {
@@ -347,6 +352,7 @@ fun ChartCanvas(
     val curUseLog by rememberUpdatedState(useLog)
     val curTotalPlotHeightPx by rememberUpdatedState(totalPlotHeightPx)
     val curSettings by rememberUpdatedState(settings)
+    val curAlerts by rememberUpdatedState(alerts)
 
     fun zoomBarsAround(zoomFactor: Float, focusX: Float) {
         val (newW, newMargin) = ChartViewportMath.zoomBarsAround(
@@ -725,20 +731,22 @@ fun ChartCanvas(
                     }
                 }
 
-                // 7.5. Active Local Price Alert Lines
+                // 7.5. Active Local Price Alert Lines (vertically draggable to adjust target)
                 for (alert in alerts) {
                     if (alert.triggered) continue
-                    val ay = priceToY(alert.targetPrice)
+                    val isDraggingThis = alert.id == liveDragAlertId && liveDragAlertPrice != null
+                    val displayPrice = if (isDraggingThis) liveDragAlertPrice!! else alert.targetPrice
+                    val ay = priceToY(displayPrice)
                     if (ay in 4f..(mainHeightPx - 4f)) {
                         drawLine(
-                            DvColors.OrangeFast.copy(alpha = 0.85f),
+                            DvColors.OrangeFast.copy(alpha = if (isDraggingThis) 1f else 0.85f),
                             Offset(0f, ay),
                             Offset(plotW, ay),
-                            strokeWidth = 1.6f,
+                            strokeWidth = if (isDraggingThis) 2.2f else 1.6f,
                             pathEffect = dashEffect,
                         )
                         drawPill(
-                            text = if (alert.above) "▲ ${Formatters.formatPrice(alert.targetPrice, analysis.meta)}" else "▼ ${Formatters.formatPrice(alert.targetPrice, analysis.meta)}",
+                            text = if (alert.above) "▲ ${Formatters.formatPrice(displayPrice, analysis.meta)}" else "▼ ${Formatters.formatPrice(displayPrice, analysis.meta)}",
                             centerX = plotW - with(density) { 40.dp.toPx() },
                             centerY = ay.safeCoerceIn(12f, mainHeightPx - 12f),
                             plotWidth = plotW,
@@ -1049,6 +1057,12 @@ fun ChartCanvas(
             }
 
             // Placement / Handle-Drag Live Crosshair Lines & Axis Pills
+            liveDragAlertId?.let { _ ->
+                liveDragAlertPrice?.let { ap ->
+                    val ay = priceToY(ap).safeCoerceIn(6f, mainHeightPx - 6f)
+                    drawAxisPricePill(ap, ay, plotW, tagW, mainHeightPx, analysis.meta, DvColors.OrangeFast, Color.Black, density.density, badgeRectPaint, axisPaintBold)
+                }
+            }
             liveDraftPoint?.let { dp ->
                 val dx = timeX(dp.timeMs).coerceIn(0f, plotW)
                 val dy = priceToY(dp.price).coerceIn(0f, mainHeightPx)
@@ -1293,13 +1307,26 @@ fun ChartCanvas(
                         val hitDrawing = hitAtDown?.let { h -> curDrawings.firstOrNull { it.id == h.drawingId } }
                         val canEditHit = hitDrawing != null && !hitDrawing.locked && !prefs.lockAllDrawings
                         val dragHandle = if (canEditHit && hitAtDown is DrawingHit.Handle) hitAtDown else null
-                        val dragBodyId = if (canEditHit && hitAtDown is DrawingHit.Body && hitAtDown.drawingId == curSelectedId) {
+                        val alertLineHitPx = with(density) { 14.dp.toPx() }
+                        val alertPillHitPx = with(density) { 20.dp.toPx() }
+                        val alertPillZoneX = curPlotWidthPx - with(density) { 96.dp.toPx() }
+                        val dragAlert = if (tool == DrawToolType.NONE && inMainPlot && dragHandle == null && !isCrosshairScrub) {
+                            curAlerts.filter { !it.triggered }.minByOrNull { al ->
+                                abs(downPos.y - priceToYWith(al.targetPrice, curTopPrice, curBottomPrice, curMainHeightPx, curUseLog))
+                            }?.takeIf { al ->
+                                val ay = priceToYWith(al.targetPrice, curTopPrice, curBottomPrice, curMainHeightPx, curUseLog)
+                                val tol = if (downPos.x >= alertPillZoneX) alertPillHitPx else alertLineHitPx
+                                abs(downPos.y - ay) <= tol && (downPos.x >= alertPillZoneX || hitDrawing == null)
+                            }
+                        } else null
+                        val dragBodyId = if (dragAlert == null && canEditHit && hitAtDown is DrawingHit.Body && hitAtDown.drawingId == curSelectedId) {
                             hitAtDown.drawingId
                         } else null
                         val dragBodyStartScreen = if (dragBodyId != null && hitDrawing != null) {
                             hitDrawing.points.map(::toScreenCurrent)
                         } else emptyList()
                         var latestEditedPoints: List<ChartPoint>? = null
+                        var latestAlertPrice: Double? = null
                         var downSnap: SnapResult? = null
 
                         if (isPlacingShape) {
@@ -1314,6 +1341,11 @@ fun ChartCanvas(
                         } else if (dragHandle != null && hitDrawing != null) {
                             val pt = hitDrawing.points.getOrNull(dragHandle.index)
                             liveDraftPoint = pt
+                            isCrosshairScrub = false
+                        } else if (dragAlert != null) {
+                            liveDragAlertId = dragAlert.id
+                            liveDragAlertPrice = dragAlert.targetPrice
+                            latestAlertPrice = dragAlert.targetPrice
                             isCrosshairScrub = false
                         } else if (isCrosshairScrub) {
                             val snap = resolveSnap(downPos, applyMagnet = prefs.magnetMode != MagnetMode.OFF)
@@ -1393,6 +1425,18 @@ fun ChartCanvas(
                                         liveDraftPoint = null
                                         liveSnapOffset = null
                                     }
+                                    dragAlert != null -> {
+                                        if (movedPastSlop) {
+                                            latestAlertPrice?.let { newP ->
+                                                if (newP.isFinite() && newP > 0.0) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onUpdatePriceAlert(dragAlert.id, newP)
+                                                }
+                                            }
+                                        }
+                                        liveDragAlertId = null
+                                        liveDragAlertPrice = null
+                                    }
                                     dragBodyId != null && movedPastSlop -> {
                                         latestEditedPoints?.let { onUpdateDrawingLive(dragBodyId, it, true) }
                                     }
@@ -1462,6 +1506,8 @@ fun ChartCanvas(
                                 liveDraftPoint = null
                                 liveDragAnchorStart = null
                                 liveSnapOffset = null
+                                liveDragAlertId = null
+                                liveDragAlertPrice = null
                                 freehandStroke = emptyList()
                                 val zoom = event.calculateZoom()
                                 val pan = event.calculatePan()
@@ -1519,6 +1565,18 @@ fun ChartCanvas(
                                         latestEditedPoints = nextPts
                                         onUpdateDrawingLive(dragHandle.drawingId, nextPts, false)
                                         if (change.positionChanged()) change.consume()
+                                    }
+                                    dragAlert != null -> {
+                                        if (distFromDown >= touchSlop) movedPastSlop = true
+                                        if (movedPastSlop) {
+                                            val clampedY = change.position.y.coerceIn(0f, curMainHeightPx)
+                                            val newPrice = yToPrice(clampedY, curTopPrice, curBottomPrice, curMainHeightPx, curUseLog)
+                                            if (newPrice.isFinite() && newPrice > 0.0) {
+                                                latestAlertPrice = newPrice
+                                                liveDragAlertPrice = newPrice
+                                            }
+                                            if (change.positionChanged()) change.consume()
+                                        }
                                     }
                                     dragBodyId != null && dragBodyStartScreen.isNotEmpty() -> {
                                         if (distFromDown >= touchSlop) movedPastSlop = true
