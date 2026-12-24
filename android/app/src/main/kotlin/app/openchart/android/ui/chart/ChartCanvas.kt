@@ -1813,11 +1813,14 @@ fun ChartCanvas(
             }
         }
 
-        // Top OHLCV & Indicator Legends Overlay (bare TradingView 2-row style — no boxy background, no consensus pill!)
+        // Top OHLCV & Indicator Legends Overlay (subtle translucent scrim keeps text readable over OB boxes & live price line)
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 8.dp, top = 6.dp, end = 78.dp),
+                .padding(start = 6.dp, top = 5.dp, end = 78.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(canvasBgColor.copy(alpha = 0.72f))
+                .padding(horizontal = 5.dp, vertical = 3.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (style.showOhlcv) {

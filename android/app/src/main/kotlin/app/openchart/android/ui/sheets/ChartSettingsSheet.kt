@@ -1,7 +1,6 @@
 package app.openchart.android.ui.sheets
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,10 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -34,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +42,10 @@ import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.data.MagnetMode
 import app.openchart.android.data.PriceScaleMode
 import app.openchart.android.ui.chart.Formatters
+import app.openchart.android.ui.components.CompactToggle
+import app.openchart.android.ui.components.FlatSlider
+import app.openchart.android.ui.components.SheetHeader
+import app.openchart.android.ui.components.SheetSectionLabel
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
 import java.text.SimpleDateFormat
@@ -85,52 +83,42 @@ fun ChartSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 640.dp)
+                .heightIn(max = 650.dp)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp),
+                .padding(bottom = 18.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Chart Appearance & Settings",
-                    color = DvColors.TextPrimary,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Done",
-                    color = DvColors.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
+            SheetHeader(title = "Chart Settings", onAction = onDismiss)
+            Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .verticalScroll(rememberScrollState()),
             ) {
-                // Chart Type
+                SheetSectionLabel("SERIES & SCALE")
+
                 ChipSection(
                     title = "Chart Type",
                     items = ChartType.entries.map { it to it.label },
                     selected = settings.chartType,
                     onSelect = { onSettingsChange(settings.copy(chartType = it)) },
                 )
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Candle Color Palette
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Candle Colors", color = DvColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                ChipSection(
+                    title = "Price Scale",
+                    items = PriceScaleMode.entries.map { it to it.label },
+                    selected = settings.effectiveScaleMode,
+                    onSelect = {
+                        onSettingsChange(settings.copy(logarithmic = it == PriceScaleMode.LOG, style = st.copy(scaleMode = it)))
+                    },
+                )
+
+                SheetSectionLabel("APPEARANCE")
+
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Candle Colors", color = DvColors.TextSecondary, fontSize = 12.sp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -141,16 +129,15 @@ fun ChartSettingsSheet(
                             val sel = st.candlePalette == pal
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
-                                    .border(1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(7.dp))
                                     .clickable { onSettingsChange(settings.copy(style = st.copy(candlePalette = pal))) }
                                     .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(pal.upArgb)))
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(pal.downArgb)))
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(pal.upArgb)))
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(pal.downArgb)))
                                 Text(
                                     text = pal.label,
                                     color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
@@ -161,114 +148,103 @@ fun ChartSettingsSheet(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Canvas Background
                 ChipSection(
-                    title = "Canvas Background",
+                    title = "Background",
                     items = CanvasBgPreset.entries.map { it to it.label },
                     selected = st.canvasBg,
                     onSelect = { onSettingsChange(settings.copy(style = st.copy(canvasBg = it))) },
                 )
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Price Scale Mode
-                ChipSection(
-                    title = "Price Scale Mode",
-                    items = PriceScaleMode.entries.map { it to it.label },
-                    selected = settings.effectiveScaleMode,
-                    onSelect = {
-                        onSettingsChange(settings.copy(logarithmic = it == PriceScaleMode.LOG, style = st.copy(scaleMode = it)))
-                    },
-                )
-
-                // Volume & Order Block Opacity Sliders
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Volume Opacity", color = DvColors.TextSecondary, fontSize = 11.5.sp)
-                        Text("${(st.volumeOpacity * 100).toInt()}%", color = DvColors.TextPrimary, fontSize = 11.5.sp)
+                        Text("Volume opacity", color = DvColors.TextSecondary, fontSize = 12.sp)
+                        Text("${(st.volumeOpacity * 100).toInt()}%", color = DvColors.TextPrimary, fontSize = 12.sp, fontFamily = OpenChartMono, fontWeight = FontWeight.Medium)
                     }
-                    Slider(
+                    FlatSlider(
                         value = st.volumeOpacity,
-                        onValueChange = { onSettingsChange(settings.copy(style = st.copy(volumeOpacity = it))) },
                         valueRange = 0.05f..0.75f,
-                        colors = SliderDefaults.colors(thumbColor = DvColors.TextPrimary, activeTrackColor = DvColors.Bull, inactiveTrackColor = DvColors.Hairline),
+                        onValueChange = { onSettingsChange(settings.copy(style = st.copy(volumeOpacity = it))) },
                     )
                 }
+                Spacer(modifier = Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Order Block Fill Opacity", color = DvColors.TextSecondary, fontSize = 11.5.sp)
-                        Text("${(st.obFillOpacity * 100).toInt()}%", color = DvColors.TextPrimary, fontSize = 11.5.sp)
+                        Text("Order block fill", color = DvColors.TextSecondary, fontSize = 12.sp)
+                        Text("${(st.obFillOpacity * 100).toInt()}%", color = DvColors.TextPrimary, fontSize = 12.sp, fontFamily = OpenChartMono, fontWeight = FontWeight.Medium)
                     }
-                    Slider(
+                    FlatSlider(
                         value = st.obFillOpacity,
-                        onValueChange = { onSettingsChange(settings.copy(style = st.copy(obFillOpacity = it))) },
                         valueRange = 0.05f..0.60f,
-                        colors = SliderDefaults.colors(thumbColor = DvColors.TextPrimary, activeTrackColor = DvColors.Bull, inactiveTrackColor = DvColors.Hairline),
+                        onValueChange = { onSettingsChange(settings.copy(style = st.copy(obFillOpacity = it))) },
                     )
                 }
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Indicator Color Presets
                 ColorSwatchRow(
                     title = "RSI Line Color",
                     selectedArgb = st.rsiColorArgb,
-                    palette = listOf(0xFF9C6ADEL, 0xFF38BDF8L, 0xFFF59E0BL, 0xFF089981L, 0xFFF43F5EL, 0xFFE8ECF2L),
+                    palette = listOf(0xFF9C6ADEL, 0xFFF59E0BL, 0xFF089981L, 0xFFF43F5EL, 0xFFA78BFAL, 0xFFE8ECF2L),
                     onSelect = { onSettingsChange(settings.copy(style = st.copy(rsiColorArgb = it))) },
                 )
+                Spacer(modifier = Modifier.height(12.dp))
                 ColorSwatchRow(
                     title = "Fast EMA Color",
                     selectedArgb = st.ema20ColorArgb,
-                    palette = listOf(0xFFF59E0BL, 0xFF089981L, 0xFF38BDF8L, 0xFFA78BFAL, 0xFFF23645L, 0xFFE8ECF2L),
+                    palette = listOf(0xFFF59E0BL, 0xFF089981L, 0xFFA78BFAL, 0xFFF23645L, 0xFF9CA3AFL, 0xFFE8ECF2L),
                     onSelect = { onSettingsChange(settings.copy(style = st.copy(ema20ColorArgb = it))) },
                 )
 
-                // Gridlines
+                SheetSectionLabel("GRID & CURSOR")
+
                 ChipSection(
                     title = "Gridlines",
                     items = GridMode.entries.map { it to it.label },
                     selected = st.gridMode,
                     onSelect = { onSettingsChange(settings.copy(style = st.copy(gridMode = it))) },
                 )
-
-                // Crosshair Style & Optional Magnet
+                Spacer(modifier = Modifier.height(12.dp))
                 ChipSection(
                     title = "Crosshair Line",
                     items = CrosshairStyle.entries.map { it to it.label },
                     selected = st.crosshairStyle,
                     onSelect = { onSettingsChange(settings.copy(style = st.copy(crosshairStyle = it))) },
                 )
-
+                Spacer(modifier = Modifier.height(12.dp))
                 ChipSection(
-                    title = "OHLC Magnet (optional snap)",
+                    title = "OHLC Magnet",
                     items = MagnetMode.entries.map { it to it.label.removePrefix("Magnet ") },
                     selected = magnetMode,
                     onSelect = onMagnetModeChange,
                 )
 
-                HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+                SheetSectionLabel("DISPLAY")
 
-                // Display Toggles
-                StyleToggle("Candle Countdown", st.showCountdown) {
+                StyleToggle("Candle countdown", st.showCountdown) {
                     onSettingsChange(settings.copy(style = st.copy(showCountdown = it)))
                 }
-                StyleToggle("OHLCV Header Line", st.showOhlcv) {
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                StyleToggle("OHLCV line", st.showOhlcv) {
                     onSettingsChange(settings.copy(style = st.copy(showOhlcv = it)))
                 }
-                StyleToggle("Ticker Watermark", st.showWatermark) {
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                StyleToggle("Watermark", st.showWatermark) {
                     onSettingsChange(settings.copy(style = st.copy(showWatermark = it)))
                 }
-                StyleToggle("Volume Histogram", settings.showVolume) {
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                StyleToggle("Volume histogram", settings.showVolume) {
                     onSettingsChange(settings.copy(showVolume = it))
                 }
-                StyleToggle("Logarithmic Price Scale", settings.logarithmic) {
-                    onSettingsChange(settings.copy(logarithmic = it))
-                }
 
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
                             .clickable {
                                 onDismiss()
                                 onOpenPriceAlert()
@@ -276,14 +252,13 @@ fun ChartSettingsSheet(
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("+ Price Alert", color = DvColors.OrangeFast, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text("+ Alert", color = DvColors.OrangeFast, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
                             .clickable {
                                 onDismiss()
                                 onToggleFullscreen()
@@ -298,7 +273,6 @@ fun ChartSettingsSheet(
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
                             .clickable {
                                 onDismiss()
                                 onResetView()
@@ -309,6 +283,7 @@ fun ChartSettingsSheet(
                         Text("Reset View", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                     }
                 }
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
@@ -406,8 +381,8 @@ fun MarketStatusSheet(
                         progress = { progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp)),
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
                         color = DvColors.Bull,
                         trackColor = DvColors.BgElevated,
                     )
@@ -429,8 +404,8 @@ private fun <T> ChipSection(
     selected: T,
     onSelect: (T) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = title, color = DvColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(text = title, color = DvColors.TextSecondary, fontSize = 12.sp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -442,14 +417,13 @@ private fun <T> ChipSection(
                 Text(
                     text = label,
                     color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
-                        .border(1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(7.dp))
                         .clickable { onSelect(value) }
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
             }
         }
@@ -466,22 +440,12 @@ private fun StyleToggle(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
+            .padding(vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = title, color = DvColors.TextPrimary, fontSize = 13.sp)
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = DvColors.BgCanvas,
-                checkedTrackColor = DvColors.Bull,
-                uncheckedThumbColor = DvColors.TextSecondary,
-                uncheckedTrackColor = DvColors.BgElevated,
-                uncheckedBorderColor = DvColors.Hairline,
-            ),
-        )
+        Text(text = title, color = DvColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+        CompactToggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -492,21 +456,30 @@ private fun ColorSwatchRow(
     palette: List<Long>,
     onSelect: (Long) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = title, color = DvColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(text = title, color = DvColors.TextSecondary, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             palette.forEach { argb ->
                 val sel = selectedArgb == argb
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
-                        .background(Color(argb))
-                        .border(if (sel) 2.5.dp else 1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, CircleShape)
-                        .clickable { onSelect(argb) },
-                )
+                        .background(if (sel) DvColors.TextPrimary else Color.Transparent)
+                        .clickable { onSelect(argb) }
+                        .padding(if (sel) 2.5.dp else 0.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(21.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb)),
+                    )
+                }
             }
         }
     }
 }
+
 

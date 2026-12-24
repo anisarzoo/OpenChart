@@ -62,6 +62,8 @@ import app.openchart.android.ui.components.EyeToggleIcon
 import app.openchart.android.ui.components.LayersObjectTreeIcon
 import app.openchart.android.ui.components.LockIcon
 import app.openchart.android.ui.components.MagnetIcon
+import app.openchart.android.ui.components.SheetHeader
+import app.openchart.android.ui.components.SheetSectionLabel
 import app.openchart.android.ui.components.ToolGlyph
 import app.openchart.android.ui.components.TrashIcon
 import app.openchart.android.ui.theme.DvColors
@@ -105,74 +107,44 @@ fun TimeframePickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Timeframe",
-                    color = DvColors.TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Close",
-                    color = DvColors.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
+            SheetHeader(title = "Timeframe", onAction = onDismiss)
+            Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
 
             TIMEFRAME_GROUPS.forEach { (groupName, choices) ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = groupName,
-                        color = DvColors.TextSecondary,
-                        fontSize = 11.5.sp,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        choices.forEach { tf ->
-                            val selected = currentTimeframe.equals(tf, ignoreCase = true)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(if (selected) DvColors.BgHover else DvColors.BgElevated)
-                                    .border(
-                                        1.dp,
-                                        if (selected) DvColors.TextPrimary else DvColors.Hairline,
-                                        RoundedCornerShape(7.dp),
-                                    )
-                                    .clickable {
-                                        onSelect(tf)
-                                        onDismiss()
-                                    }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = tf,
-                                    color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                            }
+                SheetSectionLabel(groupName.uppercase())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    choices.forEach { tf ->
+                        val selected = currentTimeframe.equals(tf, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) DvColors.TextPrimary else DvColors.BgElevated)
+                                .clickable {
+                                    onSelect(tf)
+                                    onDismiss()
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = tf,
+                                color = if (selected) DvColors.BgCanvas else DvColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontFamily = OpenChartMono,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
                         }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }

@@ -1,11 +1,7 @@
 package app.openchart.android.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,10 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,8 +57,11 @@ import app.openchart.android.data.NotificationPrefs
 import app.openchart.android.data.PriceAlert
 import app.openchart.android.data.SignalAlertType
 import app.openchart.android.ui.chart.Formatters
+import app.openchart.android.ui.components.CompactToggle
 import app.openchart.android.ui.components.EyeToggleIcon
 import app.openchart.android.ui.components.LockIcon
+import app.openchart.android.ui.components.SheetHeader
+import app.openchart.android.ui.components.SheetSectionLabel
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
 import java.text.SimpleDateFormat
@@ -708,52 +705,6 @@ private fun NotificationsSheet(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SheetSectionLabel(text: String) {
-    Text(
-        text = text,
-        color = DvColors.TextMuted,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.7.sp,
-        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun CompactToggle(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) DvColors.Bull else DvColors.BgHover,
-        animationSpec = tween(150),
-        label = "toggleTrack",
-    )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 18.dp else 2.dp,
-        animationSpec = tween(150),
-        label = "toggleThumb",
-    )
-    Box(
-        modifier = Modifier
-            .width(40.dp)
-            .height(22.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .clickable { onCheckedChange(!checked) },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(if (checked) DvColors.BgCanvas else DvColors.TextPrimary),
-        )
     }
 }
 
