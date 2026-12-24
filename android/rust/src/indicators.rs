@@ -192,6 +192,7 @@ pub struct ConsensusSummary {
 }
 
 /// Compute all overlays, sub-pane RSI Multi Length, Major Patterns, and 16-Indicator Consensus.
+#[cfg(test)]
 pub fn compute_all(candles: &[Kline]) -> IndicatorBundle {
     compute_all_with_params(candles, &IndicatorParams::default())
 }

@@ -108,9 +108,6 @@ fun WatchlistScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var menuEntry by remember { mutableStateOf<WatchlistEntry?>(null) }
 
-    val flaggedCount = remember(lists) {
-        lists.flatMap { it.items }.filter { it.flagged }.distinctBy { it.key }.size
-    }
     val rawItems: List<WatchlistEntry> = remember(lists, selectedListId) {
         if (selectedListId == "FLAGGED") {
             lists.flatMap { it.items }.filter { it.flagged }.distinctBy { it.key }
@@ -145,36 +142,27 @@ fun WatchlistScreen(
             .fillMaxSize()
             .background(DvColors.BgCanvas),
     ) {
-        // 1. Symmetric Top Header Bar with bare-stroke Canvas icons
+        // 1. Clean TradingView-style Header (zero boxy button borders)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DvColors.BgSurface)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(DvColors.BgElevated)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                     .clickable { showManageLists = true }
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                    .padding(6.dp),
             ) {
-                ListsMenuIcon(color = DvColors.TextSecondary, size = 14.dp)
-                Text(
-                    text = "Lists",
-                    color = DvColors.TextSecondary,
-                    fontSize = 12.5.sp,
-                )
+                ListsMenuIcon(color = DvColors.TextPrimary, size = 20.dp)
             }
             Text(
                 text = currentTitle,
                 color = DvColors.TextPrimary,
-                fontSize = 15.5.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -184,14 +172,14 @@ fun WatchlistScreen(
                     .clickable { showManageLists = true },
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(enabled = !quotesRefreshing, onClick = onRefreshQuotes)
-                        .padding(5.dp),
+                        .padding(6.dp),
                 ) {
                     Box(modifier = Modifier.graphicsLayer { rotationZ = spinAngle }) {
                         RefreshIcon(
@@ -204,88 +192,68 @@ fun WatchlistScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onOpenSearch)
-                        .padding(4.dp),
+                        .padding(5.dp),
                 ) {
-                    ExploreNavIcon(color = DvColors.TextPrimary, size = 20.dp)
+                    ExploreNavIcon(color = DvColors.TextPrimary, size = 20.dp, contentDescription = "Search markets")
                 }
             }
         }
 
-        // 2. Category / List Selector Strip with item counts
+        // 2. Borderless TradingView-style Category Strip (soft fill ONLY on active tab)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DvColors.BgSurface)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val flagSelected = selectedListId == "FLAGGED"
-            Row(
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (flagSelected) DvColors.BgHover else DvColors.BgElevated)
-                    .border(
-                        1.dp,
-                        if (flagSelected) DvColors.Bear else DvColors.Hairline,
-                        RoundedCornerShape(7.dp),
-                    )
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (flagSelected) DvColors.BgHover else Color.Transparent)
                     .clickable { onSelectList("FLAGGED") }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 14.dp)
-                Text(
-                    text = "Flagged ($flaggedCount)",
-                    color = if (flagSelected) DvColors.TextPrimary else DvColors.TextSecondary,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (flagSelected) FontWeight.SemiBold else FontWeight.Normal,
-                )
+                FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 15.dp, contentDescription = "Flagged symbols")
             }
 
             lists.forEach { list ->
                 val selected = selectedListId == list.id
                 Text(
-                    text = "${list.name} (${list.items.size})",
+                    text = list.name,
                     color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                    fontSize = 12.5.sp,
+                    fontSize = 14.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (selected) DvColors.BgHover else DvColors.BgElevated)
-                        .border(
-                            1.dp,
-                            if (selected) DvColors.TextSecondary else DvColors.Hairline,
-                            RoundedCornerShape(7.dp),
-                        )
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) DvColors.BgHover else Color.Transparent)
                         .clickable { onSelectList(list.id) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
 
             Text(
-                text = "+ List",
-                color = DvColors.TextSecondary,
-                fontSize = 12.sp,
+                text = "+",
+                color = DvColors.TextMuted,
+                fontSize = 17.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(DvColors.BgCanvas)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable { showManageLists = true }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             )
 
             Box {
                 Text(
-                    text = "Sort: ${sortMode.label} ▾",
-                    color = if (sortMode != WatchlistSort.CUSTOM) DvColors.TextPrimary else DvColors.TextSecondary,
-                    fontSize = 12.sp,
+                    text = if (sortMode == WatchlistSort.CUSTOM) "Sort ▾" else "${sortMode.label} ▾",
+                    color = if (sortMode != WatchlistSort.CUSTOM) DvColors.TextPrimary else DvColors.TextMuted,
+                    fontSize = 12.5.sp,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else DvColors.BgCanvas)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else Color.Transparent)
                         .clickable { showSortMenu = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
@@ -459,6 +427,7 @@ fun WatchlistScreen(
                                                 filled = true,
                                                 color = DvColors.Bear,
                                                 size = 11.dp,
+                                                contentDescription = "Flagged",
                                             )
                                         }
                                     }

@@ -62,7 +62,6 @@ import app.openchart.android.data.PriceAlert
 import app.openchart.android.ui.chart.ChartCanvas
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.ChartNavIcon
-import app.openchart.android.ui.components.CrosshairIcon
 import app.openchart.android.ui.components.ExploreNavIcon
 import app.openchart.android.ui.components.EyeToggleIcon
 import app.openchart.android.ui.components.FullscreenIcon
@@ -202,6 +201,40 @@ fun MainScreen(
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
+                    if (!state.isOnline) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(DvColors.BgElevated)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Offline · Showing cached data",
+                                color = DvColors.OrangeFast,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            Text(
+                                text = "Retry",
+                                color = DvColors.TextPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable {
+                                        viewModel.retry()
+                                        viewModel.refreshQuotes(silent = false)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+                    }
                     if (state.activeAlertBanner != null) {
                         Row(
                             modifier = Modifier
@@ -1024,21 +1057,8 @@ private fun ChartTabView(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (state.crosshairLocked) DvColors.BgHover else Color.Transparent)
-                            .clickable(onClick = onCrosshairToggle)
-                            .padding(6.dp),
-                    ) {
-                        CrosshairIcon(
-                            color = if (state.crosshairLocked) DvColors.TextPrimary else DvColors.TextSecondary,
-                            size = 18.dp,
-                        )
-                    }
-
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))

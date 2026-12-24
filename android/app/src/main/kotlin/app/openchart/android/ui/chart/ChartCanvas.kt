@@ -218,7 +218,7 @@ fun ChartCanvas(
     val rsiHeightPx = when {
         !showRsi -> 0f
         style.rsiCollapsed && draggingRsiFrac == null -> rsiCollapsedPx
-        else -> (totalPlotHeightPx * effRsiFrac).coerceIn(with(density) { 64.dp.toPx() }, (totalPlotHeightPx - 90f).coerceAtLeast(64f))
+        else -> (totalPlotHeightPx * effRsiFrac).safeCoerceIn(with(density) { 64.dp.toPx() }, (totalPlotHeightPx - 90f).coerceAtLeast(64f))
     }
     val mainHeightPx = (totalPlotHeightPx - rsiHeightPx).coerceAtLeast(80f)
 
@@ -1825,7 +1825,7 @@ fun ChartCanvas(
             }
         }
 
-        // RSI Sub-pane header with minimize / maximize / hide bare icons (works both expanded & collapsed!)
+        // RSI Sub-pane header (clean, no min/max buttons — drag splitter to resize, double-tap splitter to collapse!)
         if (showRsi && rsiHeightPx > 12f) {
             val topDp = with(density) { (mainHeightPx + 4f).toDp() }
             val rsi = analysis.indicators.rsiMulti
@@ -1835,8 +1835,8 @@ fun ChartCanvas(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = topDp, start = 8.dp, end = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(top = topDp, start = 8.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -1859,7 +1859,7 @@ fun ChartCanvas(
                         text = String.format(Locale.US, "%.1f", curFast),
                         color = DvColors.OrangeFast,
                         fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OpenChartMono,
                     )
                     if (!style.rsiCollapsed) {
                         Text(
@@ -1874,91 +1874,37 @@ fun ChartCanvas(
                         )
                     }
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (style.rsiCollapsed) "⌃" else "−",
-                        color = chartTextSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onUpdateSettings(
-                                    settings.copy(
-                                        style = style.copy(
-                                            rsiCollapsed = !style.rsiCollapsed,
-                                            rsiMaximized = false,
-                                        ),
-                                    ),
-                                )
-                            }
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                    Text(
-                        text = if (style.rsiMaximized) "◱" else "□",
-                        color = if (style.rsiMaximized) chartTextPrimary else chartTextSecondary,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onUpdateSettings(
-                                    settings.copy(
-                                        style = style.copy(
-                                            rsiMaximized = !style.rsiMaximized,
-                                            rsiCollapsed = false,
-                                        ),
-                                    ),
-                                )
-                            }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                    Text(
-                        text = "×",
-                        color = chartTextMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable {
-                                onUpdateSettings(settings.copy(showRsiMulti = false))
-                            }
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
             }
         }
 
-        // Corner Price Scale Mode cycle pill (Reg / Log / % / 100) right in bottom-right corner
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 6.dp, bottom = 3.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (scaleMode != PriceScaleMode.REGULAR) bullSoft else Color.Transparent)
-                .border(1.dp, if (scaleMode != PriceScaleMode.REGULAR) bullMid else chartHairline, RoundedCornerShape(4.dp))
-                .clickable {
-                    val all = PriceScaleMode.entries
-                    val next = all[(all.indexOf(scaleMode) + 1) % all.size]
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onUpdateSettings(
-                        settings.copy(
-                            logarithmic = next == PriceScaleMode.LOG,
-                            style = style.copy(scaleMode = next),
-                        ),
-                    )
-                }
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-            Text(
-                text = scaleMode.shortLabel,
-                color = if (scaleMode != PriceScaleMode.REGULAR) bullColor else chartTextSecondary,
-                fontSize = 9.5.sp,
-                fontFamily = OpenChartMono,
-                fontWeight = FontWeight.SemiBold,
-            )
+        // Corner scale indicator — hidden in default Regular mode; only shown when user selects Log / % / 100
+        if (scaleMode != PriceScaleMode.REGULAR) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 6.dp, bottom = 3.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(bullSoft)
+                    .border(1.dp, bullMid, RoundedCornerShape(4.dp))
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onUpdateSettings(
+                            settings.copy(
+                                logarithmic = false,
+                                style = style.copy(scaleMode = PriceScaleMode.REGULAR),
+                            ),
+                        )
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = scaleMode.shortLabel,
+                    color = bullColor,
+                    fontSize = 9.5.sp,
+                    fontFamily = OpenChartMono,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
 
         // Subtle older-history loading pill at top-left edge when paginating backward
@@ -1977,49 +1923,29 @@ fun ChartCanvas(
             )
         }
 
-        // Minimal bottom-left contextual pills (only Reset / Auto Y when actually needed — Crosshair lives in toolbar!)
+        // Minimal bottom-left Reset pill only when panned/zoomed away (double-tap price axis resets Y auto-scale!)
         val showReset = abs(rightMarginBars - 4.5f) > 1.0f || abs(barWidthPx - defaultBarWidthPx) > 2f
-        if (showReset || !yAutoScale) {
+        if (showReset) {
             val actionBottomPadding = with(density) { (rsiHeightPx + timeAxisHeightPx + 8f).toDp() }
-            Row(
+            Text(
+                text = "Reset",
+                color = chartTextSecondary,
+                fontSize = 10.sp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 8.dp, bottom = actionBottomPadding),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (showReset) {
-                    Text(
-                        text = "Reset",
-                        color = chartTextSecondary,
-                        fontSize = 10.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(canvasBgColor.copy(alpha = 0.85f))
-                            .border(1.dp, chartHairline, RoundedCornerShape(5.dp))
-                            .clickable {
-                                rightMarginBars = 4.5f
-                                barWidthPx = defaultBarWidthPx
-                                yAutoScale = true
-                                crosshairIndex = -1
-                                crosshairPrice = null
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                if (!yAutoScale) {
-                    Text(
-                        text = "Auto Y",
-                        color = bullColor,
-                        fontSize = 10.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(bullSoft)
-                            .border(1.dp, bullMid, RoundedCornerShape(5.dp))
-                            .clickable { yAutoScale = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-            }
+                    .padding(start = 8.dp, bottom = actionBottomPadding)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(canvasBgColor.copy(alpha = 0.85f))
+                    .border(1.dp, chartHairline, RoundedCornerShape(5.dp))
+                    .clickable {
+                        rightMarginBars = 4.5f
+                        barWidthPx = defaultBarWidthPx
+                        yAutoScale = true
+                        crosshairIndex = -1
+                        crosshairPrice = null
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
     }
 }

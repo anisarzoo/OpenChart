@@ -398,4 +398,41 @@ class MainScreenViewModelTest {
         assertEquals("110.00", PriceScaleTransform.formatTick(110.0, 100.0, PriceScaleMode.REGULAR) { Formatters.formatPrice(it) })
         assertEquals(PriceScaleMode.LOG, IndicatorSettings(logarithmic = true).effectiveScaleMode)
     }
+
+    @Test
+    fun formatters_handlesNonFiniteAndZeroEdgeCases() {
+        assertEquals("-", Formatters.formatPrice(Double.NaN))
+        assertEquals("-", Formatters.formatPrice(Double.POSITIVE_INFINITY))
+        assertEquals("0.00", Formatters.formatPrice(-0.0))
+        assertEquals("0", Formatters.formatVolume(0.0))
+        assertEquals("0", Formatters.formatVolume(Double.NaN))
+        assertEquals("0.00%", Formatters.formatChangePct(0.0, 10.0))
+        assertEquals("+10.00%", Formatters.formatChangePct(100.0, 110.0))
+        assertEquals("-10.00%", Formatters.formatChangePct(100.0, 90.0))
+    }
+
+    @Test
+    fun priceAlertEvaluator_ignoresNonFinitePrices() {
+        val alerts = listOf(PriceAlert("a1", "BINANCE", "BTCUSDT", targetPrice = 50000.0, above = true))
+        val (updated, fired) = PriceAlertEvaluator.evaluate(
+            alerts = alerts,
+            pricesByKey = mapOf("BINANCE:BTCUSDT" to Double.NaN),
+            nowMs = 123L,
+        )
+        assertTrue(fired.isEmpty())
+        assertTrue(!updated[0].triggered)
+    }
+
+    @Test
+    fun watchlistSorter_placesMissingQuotesLast() {
+        val items = listOf(
+            WatchlistEntry("BINANCE", "Binance", "NOQUOTE", "NOQUOTE"),
+            WatchlistEntry("BINANCE", "Binance", "ETHUSDT", "ETHUSDT"),
+        )
+        val quotes = mapOf(
+            "BINANCE:ETHUSDT" to WatchlistQuote("BINANCE", "ETHUSDT", 2000.0, 1950.0, 50.0, 2.56, 2, false, false),
+        )
+        assertEquals(listOf("ETHUSDT", "NOQUOTE"), WatchlistSorter.sort(items, quotes, WatchlistSort.PRICE).map { it.symbol })
+        assertEquals(listOf("ETHUSDT", "NOQUOTE"), WatchlistSorter.sort(items, quotes, WatchlistSort.CHANGE_PCT).map { it.symbol })
+    }
 }

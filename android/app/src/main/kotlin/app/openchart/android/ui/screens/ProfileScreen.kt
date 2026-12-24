@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openchart.android.R
@@ -253,36 +255,51 @@ fun ProfileScreen(
                 }
             }
 
-            // Minimal About card
-            Row(
+            // Minimal About card with GPL-3.0 source repository link (gray underlined, never blue)
+            val uriHandler = LocalUriHandler.current
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgSurface)
                     .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
                     .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_info),
-                    contentDescription = null,
-                    tint = DvColors.TextMuted,
-                    modifier = Modifier.size(18.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("OpenChart", color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Open-source charting engine · Rust + Jetpack Compose", color = DvColors.TextSecondary, fontSize = 11.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_info),
+                        contentDescription = "About OpenChart",
+                        tint = DvColors.TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("OpenChart", color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Open-source charting engine · Rust + Jetpack Compose", color = DvColors.TextSecondary, fontSize = 11.sp)
+                    }
+                    Text(
+                        text = "GPL-3.0",
+                        color = DvColors.TextSecondary,
+                        fontSize = 10.5.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(DvColors.BgElevated)
+                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
                 }
                 Text(
-                    text = "GPL-3.0",
+                    text = "Source code: github.com/anisarzoo/OpenChart",
                     color = DvColors.TextSecondary,
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
+                    textDecoration = TextDecoration.Underline,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(start = 28.dp)
+                        .clickable { uriHandler.openUri("https://github.com/anisarzoo/OpenChart") },
                 )
             }
         }

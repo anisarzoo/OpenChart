@@ -17,6 +17,7 @@ import app.openchart.android.data.DrawingStylePreset
 import app.openchart.android.data.IndicatorParams
 import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.data.MagnetMode
+import app.openchart.android.data.NetworkMonitor
 import app.openchart.android.data.OpenChartBackup
 import app.openchart.android.data.PriceAlert
 import app.openchart.android.data.PriceAlertEvaluator
@@ -85,6 +86,7 @@ data class MainUiState(
     val priceAlerts: List<PriceAlert> = emptyList(),
     val activeAlertBanner: String? = null,
     val backupStatus: String? = null,
+    val isOnline: Boolean = true,
 ) {
     val activeMarketKey: String get() = "$sourceSlug:${symbol.uppercase()}"
     val canNavigateBack: Boolean
@@ -97,7 +99,8 @@ data class MainUiState(
 
 class MainScreenViewModel(application: Application) : AndroidViewModel(application) {
     private val store = WatchlistStore(application)
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val networkMonitor = NetworkMonitor(application)
+    private val _uiState = MutableStateFlow(MainUiState(isOnline = networkMonitor.isOnline.value))
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val drawingUndoStack = ArrayDeque<List<ChartDrawing>>()
@@ -141,6 +144,21 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 toolStyleDefaults = toolStyles,
                 drawings = initialDrawings,
             )
+        }
+
+        viewModelScope.launch {
+            var wasOnline = networkMonitor.isOnline.value
+            networkMonitor.isOnline.collect { online ->
+                _uiState.update { it.copy(isOnline = online) }
+                if (online && !wasOnline) {
+                    val st = _uiState.value
+                    if (st.analysis == null || st.error != null) {
+                        loadChart(st.sourceSlug, st.symbol, st.timeframe)
+                    }
+                    refreshQuotes(silent = st.quotes.isNotEmpty())
+                }
+                wasOnline = online
+            }
         }
 
         viewModelScope.launch {
@@ -1006,10 +1024,13 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
     override fun onCleared() {
         super.onCleared()
+        networkMonitor.unregister()
         chartJob?.cancel()
         livePollJob?.cancel()
         searchJob?.cancel()
         quotesJob?.cancel()
+        olderJob?.cancel()
+        sparklinesJob?.cancel()
         viewModelScope.launch { RustBridge.stopStream() }
     }
 }

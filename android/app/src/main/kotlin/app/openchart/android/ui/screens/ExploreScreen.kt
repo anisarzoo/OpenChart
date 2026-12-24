@@ -419,6 +419,7 @@ fun ExploreScreen(
                                         filled = isWatched,
                                         color = if (isWatched) DvColors.OrangeFast else DvColors.TextSecondary,
                                         size = 18.dp,
+                                        contentDescription = if (isWatched) "Remove from watchlist" else "Add to watchlist",
                                     )
                                 }
                             }
