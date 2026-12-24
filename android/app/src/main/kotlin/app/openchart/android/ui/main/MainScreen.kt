@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -126,8 +127,9 @@ fun MainScreen(
     val coroutineScope = rememberCoroutineScope()
     var hasNotifPermission by remember { mutableStateOf(AlertNotifier.hasPermission(context)) }
     var showSearchSheet by remember { mutableStateOf(false) }
-    var searchInCompareMode by remember { mutableStateOf(false) }
+    var searchMode by remember { mutableStateOf("primary") }
     var showTimeframeSheet by remember { mutableStateOf(false) }
+    var tfTarget by remember { mutableStateOf("primary") }
     var showToolsSheet by remember { mutableStateOf(false) }
     var showObjectTreeSheet by remember { mutableStateOf(false) }
     var editingDrawingId by remember { mutableStateOf<String?>(null) }
@@ -341,12 +343,29 @@ fun MainScreen(
                                 }
                                 ChartTabView(
                                     state = state,
+                                    isLandscape = isLandscape,
                                     activeAlerts = activeAlerts,
                                     onOpenSearch = {
+                                        searchMode = "primary"
                                         viewModel.openSearchSheet()
                                         showSearchSheet = true
                                     },
-                                    onOpenTimeframe = { showTimeframeSheet = true },
+                                    onOpenSecondarySearch = {
+                                        searchMode = "secondary"
+                                        viewModel.openSearchSheet()
+                                        showSearchSheet = true
+                                    },
+                                    onOpenTimeframe = {
+                                        tfTarget = "primary"
+                                        showTimeframeSheet = true
+                                    },
+                                    onOpenSecondaryTimeframe = {
+                                        tfTarget = "secondary"
+                                        showTimeframeSheet = true
+                                    },
+                                    onCloseSplitView = viewModel::toggleSplitView,
+                                    onRetrySecondary = viewModel::retrySecondaryChart,
+                                    onSyncedCrosshairTime = viewModel::setSyncedCrosshairTime,
                                     onOpenTools = { showToolsSheet = true },
                                     onOpenObjectTree = { showObjectTreeSheet = true },
                                     onOpenDrawingProperties = { editingDrawingId = it },
@@ -452,8 +471,13 @@ fun MainScreen(
     }
 
     if (showSearchSheet) {
+        val sheetTitle = when (searchMode) {
+            "compare" -> "Compare Symbol"
+            "secondary" -> "Second Chart Symbol"
+            else -> "Search Markets"
+        }
         SymbolSearchSheet(
-            title = if (searchInCompareMode) "Compare Symbol" else "Search Markets",
+            title = sheetTitle,
             query = state.searchQuery,
             activeFilter = state.searchFilter,
             hits = state.searchHits,
@@ -464,17 +488,17 @@ fun MainScreen(
             onFilterChange = viewModel::updateSearchFilter,
             onRetry = viewModel::retrySearch,
             onSelectHit = { hit ->
-                if (searchInCompareMode) {
-                    viewModel.setCompareMarket(hit.sourceSlug, hit.fullSymbol)
-                } else {
-                    viewModel.selectMarket(hit.sourceSlug, hit.fullSymbol)
+                when (searchMode) {
+                    "compare" -> viewModel.setCompareMarket(hit.sourceSlug, hit.fullSymbol)
+                    "secondary" -> viewModel.selectSecondaryMarket(hit.sourceSlug, hit.fullSymbol)
+                    else -> viewModel.selectMarket(hit.sourceSlug, hit.fullSymbol)
                 }
-                searchInCompareMode = false
+                searchMode = "primary"
                 showSearchSheet = false
             },
             onToggleWatchlist = viewModel::toggleHitInCurrentWatchlist,
             onDismiss = {
-                searchInCompareMode = false
+                searchMode = "primary"
                 showSearchSheet = false
             },
         )
@@ -482,9 +506,19 @@ fun MainScreen(
 
     if (showTimeframeSheet) {
         TimeframePickerSheet(
-            currentTimeframe = state.timeframe,
-            onSelect = viewModel::selectTimeframe,
-            onDismiss = { showTimeframeSheet = false },
+            currentTimeframe = if (tfTarget == "secondary") state.secondaryTimeframe else state.timeframe,
+            onSelect = { tf ->
+                if (tfTarget == "secondary") {
+                    viewModel.selectSecondaryTimeframe(tf)
+                } else {
+                    viewModel.selectTimeframe(tf)
+                }
+                tfTarget = "primary"
+            },
+            onDismiss = {
+                tfTarget = "primary"
+                showTimeframeSheet = false
+            },
         )
     }
 
@@ -556,7 +590,7 @@ fun MainScreen(
             },
             compareSymbol = state.compareSeries?.symbol,
             onOpenCompare = {
-                searchInCompareMode = true
+                searchMode = "compare"
                 viewModel.openSearchSheet()
                 showSearchSheet = true
             },
@@ -580,6 +614,8 @@ fun MainScreen(
             },
             onToggleFullscreen = viewModel::toggleFullscreen,
             isFullscreen = state.isFullscreen,
+            splitViewEnabled = state.splitViewEnabled,
+            onToggleSplitView = viewModel::toggleSplitView,
             onStartReplay = viewModel::startReplay,
             onShareSnapshot = {
                 val act = context as? Activity
@@ -635,9 +671,15 @@ fun MainScreen(
 @Composable
 private fun ChartTabView(
     state: MainUiState,
+    isLandscape: Boolean,
     activeAlerts: List<PriceAlert>,
     onOpenSearch: () -> Unit,
+    onOpenSecondarySearch: () -> Unit,
     onOpenTimeframe: () -> Unit,
+    onOpenSecondaryTimeframe: () -> Unit,
+    onCloseSplitView: () -> Unit,
+    onRetrySecondary: () -> Unit,
+    onSyncedCrosshairTime: (Long?) -> Unit,
     onOpenTools: () -> Unit,
     onOpenObjectTree: () -> Unit,
     onOpenDrawingProperties: (String) -> Unit,
@@ -935,176 +977,345 @@ private fun ChartTabView(
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
         }
 
-        // 2. Full-Height Chart Area
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            when {
-                analysis != null -> {
-                    ChartCanvas(
-                        analysis = analysis,
-                        settings = state.settings,
-                        drawings = state.drawings,
-                        alerts = activeAlerts,
-                        selectedDrawingId = state.selectedDrawingId,
-                        activeTool = state.activeTool,
-                        activeDrawColor = state.activeDrawColor,
-                        drawingPrefs = state.drawingPrefs,
-                        pendingPoints = state.pendingPoints,
-                        crosshairLocked = state.crosshairLocked,
-                        zoomInCount = state.zoomInCount,
-                        zoomOutCount = state.zoomOutCount,
-                        resetViewCount = state.resetViewCount,
-                        loadingOlder = state.olderBarsLoading,
-                        hasMoreHistory = state.hasMoreHistory,
-                        onSelectDrawing = onSelectDrawing,
-                        onEraseDrawing = onEraseDrawing,
-                        onCommitNewDrawing = onCommitNewDrawing,
-                        onUpdatePendingPoints = onUpdatePendingPoints,
-                        onUpdateDrawingLive = onUpdateDrawingLive,
-                        onToggleLegendCollapse = onToggleLegendCollapse,
-                        onCrosshairToggle = onCrosshairToggle,
-                        onOpenConsensus = onOpenConsensus,
-                        onUpdateSettings = onUpdateSettings,
-                        onQuickHorizontalLine = onQuickHorizontalLine,
-                        onQuickPriceAlert = onQuickPriceAlert,
-                        onUpdatePriceAlert = onUpdatePriceAlert,
-                        onLoadOlderHistory = onLoadOlderHistory,
-                        compareSeries = state.compareSeries,
-                        onClearCompare = onClearCompare,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (state.replayActive && rawAnalysis != null) {
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 34.dp)
-                                .shadow(6.dp, RoundedCornerShape(9.dp))
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(DvColors.BgSurface.copy(alpha = 0.96f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "Replay ${state.replayEndIdx + 1}/${rawAnalysis.candles.size}",
-                                color = DvColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontFamily = OpenChartMono,
-                            )
-                            Text(
-                                text = "‹",
-                                color = DvColors.TextPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(-1) }.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                            Text(
-                                text = if (state.replayPlaying) "Pause" else "Play",
-                                color = DvColors.BgCanvas,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+        // 2. Full-Height Chart Area (Single or Synced 2-Pane Split View)
+        val primaryPane: @Composable (Modifier) -> Unit = { paneMod ->
+            Box(modifier = paneMod) {
+                when {
+                    analysis != null -> {
+                        ChartCanvas(
+                            analysis = analysis,
+                            settings = state.settings,
+                            drawings = state.drawings,
+                            alerts = activeAlerts,
+                            selectedDrawingId = state.selectedDrawingId,
+                            activeTool = state.activeTool,
+                            activeDrawColor = state.activeDrawColor,
+                            drawingPrefs = state.drawingPrefs,
+                            pendingPoints = state.pendingPoints,
+                            crosshairLocked = state.crosshairLocked,
+                            zoomInCount = state.zoomInCount,
+                            zoomOutCount = state.zoomOutCount,
+                            resetViewCount = state.resetViewCount,
+                            loadingOlder = state.olderBarsLoading,
+                            hasMoreHistory = state.hasMoreHistory,
+                            onSelectDrawing = onSelectDrawing,
+                            onEraseDrawing = onEraseDrawing,
+                            onCommitNewDrawing = onCommitNewDrawing,
+                            onUpdatePendingPoints = onUpdatePendingPoints,
+                            onUpdateDrawingLive = onUpdateDrawingLive,
+                            onToggleLegendCollapse = onToggleLegendCollapse,
+                            onCrosshairToggle = onCrosshairToggle,
+                            onOpenConsensus = onOpenConsensus,
+                            onUpdateSettings = onUpdateSettings,
+                            onQuickHorizontalLine = onQuickHorizontalLine,
+                            onQuickPriceAlert = onQuickPriceAlert,
+                            onUpdatePriceAlert = onUpdatePriceAlert,
+                            onLoadOlderHistory = onLoadOlderHistory,
+                            compareSeries = state.compareSeries,
+                            onClearCompare = onClearCompare,
+                            externalCrosshairTimeMs = if (state.splitViewEnabled) state.syncedCrosshairTimeMs else null,
+                            onCrosshairTimeChanged = onSyncedCrosshairTime,
+                            compact = state.splitViewEnabled,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (state.replayActive && rawAnalysis != null) {
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(DvColors.TextPrimary)
-                                    .clickable(onClick = onToggleReplayPlay)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                            Text(
-                                text = "›",
-                                color = DvColors.TextPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(1) }.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                            val speedLbl = when (state.replaySpeedMs) {
-                                350L -> "2×"
-                                160L -> "4×"
-                                else -> "1×"
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 34.dp)
+                                    .shadow(6.dp, RoundedCornerShape(9.dp))
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(DvColors.BgSurface.copy(alpha = 0.96f))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "Replay ${state.replayEndIdx + 1}/${rawAnalysis.candles.size}",
+                                    color = DvColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontFamily = OpenChartMono,
+                                )
+                                Text(
+                                    text = "‹",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(-1) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                                Text(
+                                    text = if (state.replayPlaying) "Pause" else "Play",
+                                    color = DvColors.BgCanvas,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(DvColors.TextPrimary)
+                                        .clickable(onClick = onToggleReplayPlay)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                                Text(
+                                    text = "›",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(1) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                                val speedLbl = when (state.replaySpeedMs) {
+                                    350L -> "2×"
+                                    160L -> "4×"
+                                    else -> "1×"
+                                }
+                                Text(
+                                    text = speedLbl,
+                                    color = DvColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = OpenChartMono,
+                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(DvColors.BgElevated).clickable(onClick = onCycleReplaySpeed).padding(horizontal = 7.dp, vertical = 3.dp),
+                                )
+                                Text(
+                                    text = "Exit",
+                                    color = DvColors.Bear,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable(onClick = onExitReplay).padding(horizontal = 5.dp, vertical = 3.dp),
+                                )
                             }
-                            Text(
-                                text = speedLbl,
-                                color = DvColors.TextSecondary,
-                                fontSize = 11.5.sp,
-                                fontFamily = OpenChartMono,
-                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(DvColors.BgElevated).clickable(onClick = onCycleReplaySpeed).padding(horizontal = 7.dp, vertical = 3.dp),
-                            )
-                            Text(
-                                text = "Exit",
-                                color = DvColors.Bear,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable(onClick = onExitReplay).padding(horizontal = 5.dp, vertical = 3.dp),
+                        }
+                        if (selectedDrawing != null && state.activeTool == DrawToolType.NONE) {
+                            SelectedDrawingFloatingBar(
+                                drawing = selectedDrawing,
+                                onUpdate = onUpdateDrawing,
+                                onToggleLock = { onToggleDrawingLock(selectedDrawing.id) },
+                                onDelete = { onDeleteDrawing(selectedDrawing.id) },
+                                onOpenProperties = { onOpenDrawingProperties(selectedDrawing.id) },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 34.dp, end = 64.dp),
                             )
                         }
                     }
-                    if (selectedDrawing != null && state.activeTool == DrawToolType.NONE) {
-                        SelectedDrawingFloatingBar(
-                            drawing = selectedDrawing,
-                            onUpdate = onUpdateDrawing,
-                            onToggleLock = { onToggleDrawingLock(selectedDrawing.id) },
-                            onDelete = { onDeleteDrawing(selectedDrawing.id) },
-                            onOpenProperties = { onOpenDrawingProperties(selectedDrawing.id) },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 34.dp, end = 64.dp),
-                        )
+                    state.loading -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(color = DvColors.TextSecondary)
+                            Text(
+                                text = "Loading ${state.sourceSlug}:${state.symbol} (${state.timeframe})...",
+                                color = DvColors.TextSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
                     }
-                }
-                state.loading -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        CircularProgressIndicator(color = DvColors.TextSecondary)
-                        Text(
-                            text = "Loading ${state.sourceSlug}:${state.symbol} (${state.timeframe})...",
-                            color = DvColors.TextSecondary,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-                state.error != null -> {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(20.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(DvColors.BgSurface)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "${state.sourceSlug}:${state.symbol} unavailable",
-                            color = DvColors.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = state.error,
-                            color = DvColors.TextSecondary,
-                            fontSize = 12.sp,
-                        )
-                        Text(
-                            text = "Retry",
-                            color = DvColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                    state.error != null -> {
+                        Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(DvColors.BgElevated)
-                                .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
-                                .clickable(onClick = onRetry)
-                                .padding(horizontal = 16.dp, vertical = 7.dp),
-                        )
+                                .align(Alignment.Center)
+                                .padding(20.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(DvColors.BgSurface)
+                                .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "${state.sourceSlug}:${state.symbol} unavailable",
+                                color = DvColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = state.error,
+                                color = DvColors.TextSecondary,
+                                fontSize = 12.sp,
+                            )
+                            Text(
+                                text = "Retry",
+                                color = DvColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(DvColors.BgElevated)
+                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onRetry)
+                                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        val secondaryPane: @Composable (Modifier) -> Unit = { paneMod ->
+            val secAnalysis = state.secondaryAnalysis
+            val secLast = secAnalysis?.candles?.lastOrNull()
+            val secPrev = if (secAnalysis != null && secAnalysis.candles.size >= 2) {
+                secAnalysis.candles[secAnalysis.candles.size - 2]
+            } else secLast
+            val secSettings = remember(state.settings, isLandscape) {
+                state.settings.copy(showRsiMulti = if (isLandscape) state.settings.showRsiMulti else false)
+            }
+
+            Column(modifier = paneMod.background(DvColors.BgCanvas)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DvColors.BgSurface)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        TickerLogo(
+                            sourceSlug = secAnalysis?.meta?.sourceSlug ?: state.secondarySourceSlug,
+                            symbol = secAnalysis?.meta?.symbol ?: state.secondarySymbol,
+                            size = 18.dp,
+                            modifier = Modifier.clickable(onClick = onOpenSecondarySearch),
+                        )
+                        Text(
+                            text = secAnalysis?.meta?.symbol ?: state.secondarySymbol,
+                            color = DvColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onOpenSecondarySearch)
+                                .padding(horizontal = 2.dp, vertical = 1.dp),
+                        )
+                        Text(
+                            text = state.secondaryTimeframe,
+                            color = DvColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontFamily = OpenChartMono,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(DvColors.BgElevated)
+                                .clickable(onClick = onOpenSecondaryTimeframe)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (secLast != null && secPrev != null) {
+                            val secCol = if (secLast.close >= secPrev.close) bullCol else bearCol
+                            Text(
+                                text = Formatters.formatPrice(secLast.close, secAnalysis?.meta),
+                                color = secCol,
+                                fontSize = 11.5.sp,
+                                fontFamily = OpenChartMono,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = Formatters.formatChangePct(secPrev.close, secLast.close),
+                                color = secCol,
+                                fontSize = 10.sp,
+                                fontFamily = OpenChartMono,
+                            )
+                        }
+                        Text(
+                            text = "×",
+                            color = DvColors.TextSecondary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onCloseSplitView)
+                                .padding(horizontal = 5.dp),
+                        )
+                    }
+                }
+                HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when {
+                        secAnalysis != null -> {
+                            ChartCanvas(
+                                analysis = secAnalysis,
+                                settings = secSettings,
+                                drawings = emptyList(),
+                                alerts = emptyList(),
+                                crosshairLocked = false,
+                                onToggleLegendCollapse = onToggleLegendCollapse,
+                                onCrosshairToggle = onCrosshairToggle,
+                                onOpenConsensus = onOpenConsensus,
+                                onUpdateSettings = onUpdateSettings,
+                                externalCrosshairTimeMs = state.syncedCrosshairTimeMs,
+                                onCrosshairTimeChanged = onSyncedCrosshairTime,
+                                compact = true,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (state.secondaryLoading) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+                                    color = DvColors.TextSecondary,
+                                    trackColor = DvColors.BgSurface,
+                                )
+                            }
+                        }
+                        state.secondaryLoading -> {
+                            CircularProgressIndicator(
+                                color = DvColors.TextSecondary,
+                                modifier = Modifier.align(Alignment.Center).size(26.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                        else -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = state.secondaryError ?: "${state.secondarySymbol} unavailable",
+                                    color = DvColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                )
+                                Text(
+                                    text = "Retry",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(DvColors.BgElevated)
+                                        .clickable(onClick = onRetrySecondary)
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.splitViewEnabled) {
+            if (isLandscape) {
+                Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    primaryPane(Modifier.weight(1f).fillMaxHeight())
+                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(DvColors.Hairline))
+                    secondaryPane(Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    primaryPane(Modifier.fillMaxWidth().weight(1f))
+                    HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+                    secondaryPane(Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+        } else {
+            primaryPane(Modifier.fillMaxWidth().weight(1f))
         }
 
         // 3. Morphing TradingView-style Bottom Chart Bar (Browse Mode vs Drawing/Selection Mode)

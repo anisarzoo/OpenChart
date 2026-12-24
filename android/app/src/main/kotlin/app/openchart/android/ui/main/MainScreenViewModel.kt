@@ -39,6 +39,7 @@ import app.openchart.android.data.WatchlistSort
 import app.openchart.android.data.WatchlistStore
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.sheets.DRAW_COLOR_PALETTE
+import app.openchart.android.widget.OpenChartWatchlistWidget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,13 +105,21 @@ data class MainUiState(
     val replayPlaying: Boolean = false,
     val replaySpeedMs: Long = 700L,
     val watchlistStreaming: Boolean = false,
+    val splitViewEnabled: Boolean = false,
+    val secondarySourceSlug: String = "BINANCE",
+    val secondarySymbol: String = "ETHUSDT.P",
+    val secondaryTimeframe: String = "1D",
+    val secondaryAnalysis: ChartAnalysis? = null,
+    val secondaryLoading: Boolean = false,
+    val secondaryError: String? = null,
+    val syncedCrosshairTimeMs: Long? = null,
 ) {
     val activeMarketKey: String get() = "$sourceSlug:${symbol.uppercase()}"
     val canNavigateBack: Boolean
         get() = showConsensusScreen ||
             replayActive ||
             isFullscreen ||
-            (activeTab == AppTab.CHART && (activeTool != DrawToolType.NONE || selectedDrawingId != null || crosshairLocked)) ||
+            (activeTab == AppTab.CHART && (activeTool != DrawToolType.NONE || selectedDrawingId != null || crosshairLocked || splitViewEnabled)) ||
             tabBackStack.isNotEmpty() ||
             activeTab != AppTab.CHART
 }
@@ -135,6 +144,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     private var compareJob: Job? = null
     private var replayJob: Job? = null
     private var watchlistStreamJob: Job? = null
+    private var secondaryChartJob: Job? = null
+    private var lastWidgetRefreshMs: Long = 0L
 
     init {
         val (savedSource, savedSymbol, savedTf) = store.loadActiveSelection()
@@ -264,7 +275,11 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 return true
             }
             if (st.crosshairLocked) {
-                _uiState.update { it.copy(crosshairLocked = false) }
+                _uiState.update { it.copy(crosshairLocked = false, syncedCrosshairTimeMs = null) }
+                return true
+            }
+            if (st.splitViewEnabled) {
+                toggleSplitView()
                 return true
             }
         }
@@ -323,12 +338,120 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(settings = settings) }
     }
 
+    fun toggleSplitView() {
+        val st = _uiState.value
+        if (st.splitViewEnabled) {
+            secondaryChartJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    splitViewEnabled = false,
+                    syncedCrosshairTimeMs = null,
+                )
+            }
+            return
+        }
+        val useDefaults = st.secondaryAnalysis == null
+        val secSource = if (useDefaults) "BINANCE" else st.secondarySourceSlug
+        val secSymbol = if (useDefaults) {
+            if (st.symbol.uppercase().startsWith("BTC")) "ETHUSDT.P" else "BTCUSDT.P"
+        } else st.secondarySymbol
+        val secTf = if (useDefaults) {
+            if (st.timeframe == "1D") "4h" else "1D"
+        } else st.secondaryTimeframe
+        _uiState.update {
+            it.copy(
+                splitViewEnabled = true,
+                secondarySourceSlug = secSource,
+                secondarySymbol = secSymbol,
+                secondaryTimeframe = secTf,
+            )
+        }
+        loadSecondaryChart(secSource, secSymbol, secTf)
+    }
+
+    fun selectSecondaryMarket(sourceSlug: String, symbol: String) {
+        val tf = _uiState.value.secondaryTimeframe
+        loadSecondaryChart(sourceSlug, symbol, tf)
+    }
+
+    fun selectSecondaryTimeframe(timeframe: String) {
+        val st = _uiState.value
+        if (st.secondaryTimeframe == timeframe && st.secondaryAnalysis != null) return
+        loadSecondaryChart(st.secondarySourceSlug, st.secondarySymbol, timeframe)
+    }
+
+    fun retrySecondaryChart() {
+        val st = _uiState.value
+        loadSecondaryChart(st.secondarySourceSlug, st.secondarySymbol, st.secondaryTimeframe)
+    }
+
+    fun setSyncedCrosshairTime(timeMs: Long?) {
+        _uiState.update { if (it.syncedCrosshairTimeMs == timeMs) it else it.copy(syncedCrosshairTimeMs = timeMs) }
+    }
+
+    private fun loadSecondaryChart(sourceSlug: String, symbol: String, timeframe: String) {
+        secondaryChartJob?.cancel()
+        val cached = diskCache.loadChart(sourceSlug, symbol, timeframe)
+        _uiState.update {
+            it.copy(
+                secondarySourceSlug = sourceSlug,
+                secondarySymbol = symbol,
+                secondaryTimeframe = timeframe,
+                secondaryAnalysis = cached ?: it.secondaryAnalysis?.takeIf { a ->
+                    a.meta.sourceSlug == sourceSlug && a.meta.symbol == symbol && a.meta.timeframe == timeframe
+                },
+                secondaryLoading = cached == null,
+                secondaryError = null,
+            )
+        }
+        secondaryChartJob = viewModelScope.launch {
+            val params = _uiState.value.settings.params
+            RustBridge.analyzeChartSnapshot(sourceSlug, symbol, timeframe, limit = 500, params = params)
+                .onSuccess { analysis ->
+                    diskCache.saveChart(analysis)
+                    _uiState.update {
+                        it.copy(
+                            secondarySourceSlug = analysis.meta.sourceSlug,
+                            secondarySymbol = analysis.meta.symbol,
+                            secondaryTimeframe = analysis.meta.timeframe,
+                            secondaryAnalysis = analysis,
+                            secondaryLoading = false,
+                            secondaryError = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            secondaryLoading = false,
+                            secondaryError = err.message ?: "Unable to load secondary chart",
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun maybeRefreshWidget(quotesToPersist: Map<String, WatchlistQuote>? = null) {
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastWidgetRefreshMs < 30_000L) return
+        lastWidgetRefreshMs = nowMs
+        if (quotesToPersist != null) {
+            diskCache.saveQuotes(quotesToPersist)
+        }
+        viewModelScope.launch {
+            OpenChartWatchlistWidget.refreshSafely(getApplication())
+        }
+    }
+
     fun applyIndicatorParams(params: IndicatorParams) {
         val next = _uiState.value.settings.copy(params = params)
         store.saveIndicatorSettings(next)
         _uiState.update { it.copy(settings = next) }
         val st = _uiState.value
         loadChart(st.sourceSlug, st.symbol, st.timeframe)
+        if (st.splitViewEnabled) {
+            loadSecondaryChart(st.secondarySourceSlug, st.secondarySymbol, st.secondaryTimeframe)
+        }
     }
 
     fun toggleFullscreen() {
@@ -737,6 +860,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 evaluateAlerts(map.mapValues { it.value.price })
+                maybeRefreshWidget()
             }.onFailure {
                 if (!silent) _uiState.update { it.copy(quotesRefreshing = false) }
             }
@@ -766,6 +890,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     delay(550L)
                     RustBridge.pollWatchlistStream().onSuccess { ticks ->
                         if (ticks.isNotEmpty()) {
+                            var latestQuotes: Map<String, WatchlistQuote>? = null
                             _uiState.update { st ->
                                 val nextQuotes = st.quotes.toMutableMap()
                                 ticks.forEach { (k, tick) ->
@@ -775,9 +900,11 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                                         quotedInUnits = prev?.quotedInUnits ?: false,
                                     )
                                 }
+                                latestQuotes = nextQuotes
                                 st.copy(quotes = nextQuotes)
                             }
                             evaluateAlerts(ticks.mapValues { it.value.price })
+                            maybeRefreshWidget(latestQuotes)
                         }
                     }
                 }
@@ -1340,6 +1467,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         compareJob?.cancel()
         replayJob?.cancel()
         watchlistStreamJob?.cancel()
+        secondaryChartJob?.cancel()
         viewModelScope.launch {
             RustBridge.stopStream()
             RustBridge.stopWatchlistStream()

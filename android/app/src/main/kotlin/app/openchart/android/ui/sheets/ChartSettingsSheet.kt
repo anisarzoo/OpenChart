@@ -62,6 +62,8 @@ fun ChartSettingsSheet(
     onOpenPriceAlert: () -> Unit,
     onToggleFullscreen: () -> Unit = {},
     isFullscreen: Boolean = false,
+    splitViewEnabled: Boolean = false,
+    onToggleSplitView: () -> Unit = {},
     onStartReplay: () -> Unit = {},
     onShareSnapshot: () -> Unit = {},
     onResetView: () -> Unit,
@@ -242,6 +244,25 @@ fun ChartSettingsSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (splitViewEnabled) DvColors.BgHover else DvColors.BgElevated)
+                            .clickable {
+                                onDismiss()
+                                onToggleSplitView()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (splitViewEnabled) "Close Split" else "Split View",
+                            color = DvColors.TextPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)

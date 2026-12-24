@@ -138,6 +138,9 @@ fun ChartCanvas(
     onLoadOlderHistory: () -> Unit = {},
     compareSeries: CompareSeries? = null,
     onClearCompare: () -> Unit = {},
+    externalCrosshairTimeMs: Long? = null,
+    onCrosshairTimeChanged: (Long?) -> Unit = {},
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val candles = analysis.candles
@@ -187,6 +190,8 @@ fun ChartCanvas(
     }
 
     // Reset viewport and transient draft state cleanly on market/timeframe switch
+    val curOnCrosshairTimeChanged by rememberUpdatedState(onCrosshairTimeChanged)
+
     LaunchedEffect(analysis.meta.sourceSlug, analysis.meta.symbol, analysis.meta.timeframe) {
         rightMarginBars = 4.5f
         barWidthPx = defaultBarWidthPx
@@ -212,6 +217,7 @@ fun ChartCanvas(
 
     LaunchedEffect(crosshairLocked) {
         if (!crosshairLocked) {
+            if (crosshairIndex >= 0) curOnCrosshairTimeChanged(null)
             crosshairIndex = -1
             crosshairPrice = null
             showCrosshairPlusMenu = false
@@ -388,6 +394,7 @@ fun ChartCanvas(
             rightMarginBars = 4.5f
             barWidthPx = defaultBarWidthPx
             yAutoScale = true
+            if (crosshairIndex >= 0) curOnCrosshairTimeChanged(null)
             crosshairIndex = -1
             crosshairPrice = null
             showCrosshairPlusMenu = false
@@ -479,7 +486,27 @@ fun ChartCanvas(
         )
     }
 
-    val activeCandleIdx = if (crosshairIndex in candles.indices) crosshairIndex else candles.lastIndex
+    val externalCrosshairIdx = remember(externalCrosshairTimeMs, candles) {
+        val target = externalCrosshairTimeMs ?: return@remember -1
+        if (candles.isEmpty()) return@remember -1
+        var bestIdx = 0
+        var bestDiff = abs(candles[0].openTime - target)
+        for (i in 1 until candles.size) {
+            val d = abs(candles[i].openTime - target)
+            if (d < bestDiff) {
+                bestDiff = d
+                bestIdx = i
+            } else if (candles[i].openTime > target) {
+                break
+            }
+        }
+        bestIdx
+    }
+    val activeCandleIdx = when {
+        crosshairIndex in candles.indices -> crosshairIndex
+        externalCrosshairIdx in candles.indices -> externalCrosshairIdx
+        else -> candles.lastIndex
+    }
     val activeCandle = candles[activeCandleIdx]
     val prevCandle = if (activeCandleIdx > 0) candles[activeCandleIdx - 1] else activeCandle
     val consensus = analysis.indicators.consensus
@@ -1226,6 +1253,10 @@ fun ChartCanvas(
                             rsi.mean.getOrNull(crosshairIndex)?.let { rv ->
                                 drawCircle(rsiLineColor, radius = 5f, center = Offset(barCenterX(crosshairIndex), rsiToY(rv)))
                             }
+                        } else if (externalCrosshairIdx in candles.indices) {
+                            rsi.mean.getOrNull(externalCrosshairIdx)?.let { rv ->
+                                drawCircle(rsiLineColor.copy(alpha = 0.85f), radius = 4f, center = Offset(barCenterX(externalCrosshairIdx), rsiToY(rv)))
+                            }
                         }
                     }
 
@@ -1295,6 +1326,27 @@ fun ChartCanvas(
                     rectPaint = badgeRectPaint,
                     baseTextPaint = axisPaintBold,
                 )
+            } else if (externalCrosshairIdx in candles.indices) {
+                val c = candles[externalCrosshairIdx]
+                val cx = barCenterX(externalCrosshairIdx)
+                if (cx in 0f..plotW) {
+                    val cy = priceToY(c.close).safeCoerceIn(0f, mainHeightPx)
+                    val lineCol = chartTextSecondary.copy(alpha = 0.65f)
+                    drawLine(lineCol, Offset(cx, 0f), Offset(cx, totalPlotHeightPx), strokeWidth = 1.2f, pathEffect = dashEffect)
+                    drawCircle(chartTextPrimary.copy(alpha = 0.85f), radius = 3.8f, center = Offset(cx, cy))
+                    val pillBg = if (isCanvasDark) Color(0xFF2B3240) else Color(0xFF1F2430)
+                    drawAxisTimePill(
+                        timeMs = c.openTime,
+                        x = cx,
+                        plotW = plotW,
+                        totalPlotH = totalPlotHeightPx,
+                        timeAxisH = timeAxisHeightPx,
+                        bgColor = pillBg,
+                        densityScale = density.density,
+                        rectPaint = badgeRectPaint,
+                        baseTextPaint = axisPaintBold,
+                    )
+                }
             }
         }
 
@@ -1431,9 +1483,10 @@ fun ChartCanvas(
                         } else if (isCrosshairScrub) {
                             val snap = resolveSnap(downPos, applyMagnet = prefs.magnetMode != MagnetMode.OFF)
                             val leftF = currentLeftF()
-                            val idx = floor(((downPos.x - barWidthPx * 0.5f) / barWidthPx) + leftF + 0.5f).toInt()
-                            crosshairIndex = idx.coerceIn(0, curCandleCount - 1)
+                            val idx = floor(((downPos.x - barWidthPx * 0.5f) / barWidthPx) + leftF + 0.5f).toInt().coerceIn(0, curCandleCount - 1)
+                            crosshairIndex = idx
                             crosshairPrice = snap.point.price
+                            curOnCrosshairTimeChanged(curCandles.getOrNull(idx)?.openTime)
                             showCrosshairPlusMenu = false
                         }
 
@@ -1538,6 +1591,7 @@ fun ChartCanvas(
                                         } else if (isCrosshairScrub && !curCrosshairLocked) {
                                             crosshairIndex = -1
                                             crosshairPrice = null
+                                            curOnCrosshairTimeChanged(null)
                                             showCrosshairPlusMenu = false
                                         } else if (measurePoints != null) {
                                             measurePoints = null
@@ -1546,6 +1600,7 @@ fun ChartCanvas(
                                             onSelectDrawing(hitAtDown.drawingId)
                                             crosshairIndex = -1
                                             crosshairPrice = null
+                                            curOnCrosshairTimeChanged(null)
                                         } else if (curSelectedId != null) {
                                             onSelectDrawing(null)
                                         } else if (!curCrosshairLocked && upTime - lastTapUpTime < 280L) {
@@ -1554,19 +1609,22 @@ fun ChartCanvas(
                                             yAutoScale = true
                                             crosshairIndex = -1
                                             crosshairPrice = null
+                                            curOnCrosshairTimeChanged(null)
                                             lastTapUpTime = 0L
                                         } else {
                                             if (curCrosshairLocked && inMainPlot) {
                                                 // Tap anywhere while Crosshair mode ON places free (x, y) cursor
                                                 val snap = resolveSnap(downPos, applyMagnet = prefs.magnetMode != MagnetMode.OFF)
                                                 val leftF = currentLeftF()
-                                                val idx = floor(((downPos.x - barWidthPx * 0.5f) / barWidthPx) + leftF + 0.5f).toInt()
-                                                crosshairIndex = idx.coerceIn(0, curCandleCount - 1)
+                                                val idx = floor(((downPos.x - barWidthPx * 0.5f) / barWidthPx) + leftF + 0.5f).toInt().coerceIn(0, curCandleCount - 1)
+                                                crosshairIndex = idx
                                                 crosshairPrice = snap.point.price
+                                                curOnCrosshairTimeChanged(curCandles.getOrNull(idx)?.openTime)
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             } else if (!curCrosshairLocked && crosshairIndex >= 0) {
                                                 crosshairIndex = -1
                                                 crosshairPrice = null
+                                                curOnCrosshairTimeChanged(null)
                                                 showCrosshairPlusMenu = false
                                             }
                                             lastTapUpTime = upTime
@@ -1575,6 +1633,7 @@ fun ChartCanvas(
                                     isCrosshairScrub && !curCrosshairLocked -> {
                                         crosshairIndex = -1
                                         crosshairPrice = null
+                                        curOnCrosshairTimeChanged(null)
                                         showCrosshairPlusMenu = false
                                     }
                                 }
@@ -1686,9 +1745,10 @@ fun ChartCanvas(
                                         if (isCrosshairScrub) {
                                             val snap = resolveSnap(change.position, applyMagnet = prefs.magnetMode != MagnetMode.OFF)
                                             val leftF = currentLeftF()
-                                            val idx = floor(((change.position.x - barWidthPx * 0.5f) / barWidthPx) + leftF + 0.5f).toInt()
-                                            crosshairIndex = idx.coerceIn(0, curCandleCount - 1)
+                                            val idx = floor(((change.position.x - barWidthPx * 0.5f) / barWidthPx) + leftF + 0.5f).toInt().coerceIn(0, curCandleCount - 1)
+                                            crosshairIndex = idx
                                             crosshairPrice = snap.point.price
+                                            curOnCrosshairTimeChanged(curCandles.getOrNull(idx)?.openTime)
                                             if (change.positionChanged()) change.consume()
                                         } else {
                                             if (distFromDown >= touchSlop) movedPastSlop = true
@@ -1913,32 +1973,35 @@ fun ChartCanvas(
                     maxLines = 1,
                     softWrap = false,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "$sign${Formatters.formatPrice(delta, analysis.meta)} (${Formatters.formatChangePct(prevCandle.close, activeCandle.close)})",
-                        color = valColor,
-                        fontSize = 9.5.sp,
-                        fontFamily = OpenChartMono,
-                        maxLines = 1,
-                    )
-                    if (activeCandle.volume > 0.0) {
+                if (!compact) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = "Vol ${Formatters.formatVolume(activeCandle.volume)}",
-                            color = chartTextSecondary,
+                            text = "$sign${Formatters.formatPrice(delta, analysis.meta)} (${Formatters.formatChangePct(prevCandle.close, activeCandle.close)})",
+                            color = valColor,
                             fontSize = 9.5.sp,
                             fontFamily = OpenChartMono,
                             maxLines = 1,
                         )
+                        if (activeCandle.volume > 0.0) {
+                            Text(
+                                text = "Vol ${Formatters.formatVolume(activeCandle.volume)}",
+                                color = chartTextSecondary,
+                                fontSize = 9.5.sp,
+                                fontFamily = OpenChartMono,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            if (!compact) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 Text(
                     text = if (settings.collapseChartLegend) "⌄" else "⌃",
                     color = chartTextSecondary,
@@ -1977,13 +2040,14 @@ fun ChartCanvas(
                     }
                 }
             }
+            }
         }
 
         // RSI Sub-pane header (clean, no min/max buttons — drag splitter to resize, double-tap splitter to collapse!)
         if (showRsi && rsiHeightPx > 12f) {
             val topDp = with(density) { (mainHeightPx + 4f).toDp() }
             val rsi = analysis.indicators.rsiMulti
-            val liveRsiIdx = if (crosshairIndex in candles.indices) crosshairIndex else candles.lastIndex
+            val liveRsiIdx = activeCandleIdx
             val curMean = rsi.mean.getOrNull(liveRsiIdx) ?: rsi.currentMean
             val curFast = rsi.fast.getOrNull(liveRsiIdx) ?: rsi.currentFast
             Row(
@@ -2095,6 +2159,7 @@ fun ChartCanvas(
                         rightMarginBars = 4.5f
                         barWidthPx = defaultBarWidthPx
                         yAutoScale = true
+                        if (crosshairIndex >= 0) curOnCrosshairTimeChanged(null)
                         crosshairIndex = -1
                         crosshairPrice = null
                     }

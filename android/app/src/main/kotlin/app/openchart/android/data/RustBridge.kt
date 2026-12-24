@@ -27,6 +27,13 @@ object RustBridge {
         limit: Int,
         paramsJson: String,
     ): String
+    @JvmStatic private external fun nativeAnalyzeChartSnapshot(
+        source: String,
+        symbol: String,
+        timeframe: String,
+        limit: Int,
+        paramsJson: String,
+    ): String
     @JvmStatic private external fun nativeLoadOlderBars(
         source: String,
         symbol: String,
@@ -92,6 +99,24 @@ object RustBridge {
             }
         }
 
+    private fun buildParamsJson(params: IndicatorParams): String = JSONObject().apply {
+        put("ob_swing_length", params.obSwingLength)
+        put("ob_bull_limit", params.obBullLimit)
+        put("ob_bear_limit", params.obBearLimit)
+        put("ob_use_body", params.obUseBody)
+        put("rsi_length", params.rsiLength)
+        put("rsi_steps", params.rsiSteps)
+        put("rsi_ob", params.rsiOverbought)
+        put("rsi_os", params.rsiOversold)
+        put("ema_fast", params.emaFast)
+        put("ema_mid", params.emaMid)
+        put("ema_slow", params.emaSlow)
+        put("st_period", params.supertrendPeriod)
+        put("st_mult", params.supertrendMult)
+        put("show_mitigated_obs", params.showMitigatedObs)
+        put("consensus_mode", params.consensusMode)
+    }.toString()
+
     suspend fun analyzeChart(
         sourceSlug: String,
         symbol: String,
@@ -99,24 +124,21 @@ object RustBridge {
         limit: Int = 500,
         params: IndicatorParams = IndicatorParams(),
     ): Result<ChartAnalysis> = withContext(Dispatchers.IO) {
-        val paramsJson = JSONObject().apply {
-            put("ob_swing_length", params.obSwingLength)
-            put("ob_bull_limit", params.obBullLimit)
-            put("ob_bear_limit", params.obBearLimit)
-            put("ob_use_body", params.obUseBody)
-            put("rsi_length", params.rsiLength)
-            put("rsi_steps", params.rsiSteps)
-            put("rsi_ob", params.rsiOverbought)
-            put("rsi_os", params.rsiOversold)
-            put("ema_fast", params.emaFast)
-            put("ema_mid", params.emaMid)
-            put("ema_slow", params.emaSlow)
-            put("st_period", params.supertrendPeriod)
-            put("st_mult", params.supertrendMult)
-            put("show_mitigated_obs", params.showMitigatedObs)
-            put("consensus_mode", params.consensusMode)
-        }.toString()
+        val paramsJson = buildParamsJson(params)
         JsonParsers.unwrapData(nativeAnalyzeChartWithParams(sourceSlug, symbol, timeframe, limit, paramsJson)) {
+            JsonParsers.parseChartAnalysis(it as JSONObject)
+        }
+    }
+
+    suspend fun analyzeChartSnapshot(
+        sourceSlug: String,
+        symbol: String,
+        timeframe: String,
+        limit: Int = 500,
+        params: IndicatorParams = IndicatorParams(),
+    ): Result<ChartAnalysis> = withContext(Dispatchers.IO) {
+        val paramsJson = buildParamsJson(params)
+        JsonParsers.unwrapData(nativeAnalyzeChartSnapshot(sourceSlug, symbol, timeframe, limit, paramsJson)) {
             JsonParsers.parseChartAnalysis(it as JSONObject)
         }
     }

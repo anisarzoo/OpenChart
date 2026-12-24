@@ -9,6 +9,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.openchart.android.ui.chart.Formatters
+import app.openchart.android.widget.OpenChartWatchlistWidget
 import java.util.concurrent.TimeUnit
 
 /**
@@ -43,6 +44,8 @@ class AlertCheckWorker(
                 WatchlistEntry(it.sourceSlug, it.sourceSlug, it.symbol, it.symbol)
             }).distinctBy { it.key }
             RustBridge.fetchWatchlistQuotes(queryItems).onSuccess { quotes ->
+                val diskCache = MarketDiskCache(applicationContext)
+                diskCache.saveQuotes(diskCache.loadQuotes() + quotes)
                 val (updated, fired) = PriceAlertEvaluator.evaluate(
                     alerts = store.loadPriceAlerts(),
                     pricesByKey = quotes.mapValues { it.value.price },
@@ -103,6 +106,7 @@ class AlertCheckWorker(
             val merged = (newHistory + store.loadAlertHistory()).take(100)
             store.saveAlertHistory(merged)
         }
+        OpenChartWatchlistWidget.refreshSafely(applicationContext)
         return Result.success()
     }
 

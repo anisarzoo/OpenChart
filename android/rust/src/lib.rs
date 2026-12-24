@@ -413,8 +413,21 @@ pub(crate) fn analyze_chart_with_params(
     limit: usize,
     params: indicators::IndicatorParams,
 ) -> Result<ChartAnalysisDto, String> {
+    analyze_chart_internal(source_slug, symbol, timeframe_str, limit, params, true)
+}
+
+fn analyze_chart_internal(
+    source_slug: &str,
+    symbol: &str,
+    timeframe_str: &str,
+    limit: usize,
+    params: indicators::IndicatorParams,
+    start_stream: bool,
+) -> Result<ChartAnalysisDto, String> {
     let params = params.sanitized();
-    *lock(current_indicator_params()) = params.clone();
+    if start_stream {
+        *lock(current_indicator_params()) = params.clone();
+    }
 
     let source = parse_source(source_slug)?;
     let tf = Timeframe::parse(timeframe_str).map_err(|e| e.to_string())?;
@@ -462,13 +475,17 @@ pub(crate) fn analyze_chart_with_params(
     let decimals = source.quoted_decimals(&canonical);
     let quoted_in_units = source.quoted_in_units(&canonical);
 
-    let mode = StreamManager::global().start(
-        source,
-        canonical.clone(),
-        tf,
-        candles.clone(),
-        base_bars,
-    );
+    let mode = if start_stream {
+        StreamManager::global().start(
+            source,
+            canonical.clone(),
+            tf,
+            candles.clone(),
+            base_bars,
+        )
+    } else {
+        "snapshot"
+    };
 
     Ok(ChartAnalysisDto {
         meta: SymbolMetaDto {
@@ -892,6 +909,29 @@ pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeAnalyzeC
         let p_raw = read_str(env, &params_json);
         let params: indicators::IndicatorParams = serde_json::from_str(&p_raw).unwrap_or_default();
         match analyze_chart_with_params(&src, &sym, &tf, limit.max(60) as usize, params) {
+            Ok(res) => ok_json(res),
+            Err(e) => err_json(&e),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeAnalyzeChartSnapshot(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    source: JString<'_>,
+    symbol: JString<'_>,
+    timeframe: JString<'_>,
+    limit: jint,
+    params_json: JString<'_>,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let src = read_str(env, &source);
+        let sym = read_str(env, &symbol);
+        let tf = read_str(env, &timeframe);
+        let p_raw = read_str(env, &params_json);
+        let params: indicators::IndicatorParams = serde_json::from_str(&p_raw).unwrap_or_default();
+        match analyze_chart_internal(&src, &sym, &tf, limit.max(60) as usize, params, false) {
             Ok(res) => ok_json(res),
             Err(e) => err_json(&e),
         }

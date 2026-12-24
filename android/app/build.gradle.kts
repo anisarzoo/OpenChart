@@ -112,4 +112,7 @@ dependencies {
 
   // Background work (opt-in periodic alert checks)
   implementation(libs.androidx.work.runtime.ktx)
+
+  // Home-screen watchlist widget
+  implementation(libs.androidx.glance.appwidget)
 }
