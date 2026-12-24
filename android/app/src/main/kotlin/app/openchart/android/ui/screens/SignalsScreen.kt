@@ -93,7 +93,7 @@ fun SignalsScreen(
                     )
                     if (analysis != null) {
                         Text(
-                            text = "${analysis.meta.symbol} · ${analysis.meta.sourceName}",
+                            text = "${analysis.meta.symbol} · ${analysis.meta.sourceName} · ${analysis.indicators.consensus.mode}",
                             color = DvColors.TextSecondary,
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -112,11 +112,10 @@ fun SignalsScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                         .clickable(onClick = onOpenTimeframe)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
                 if (analysis != null) {
                     val rsi = analysis.indicators.rsiMulti
@@ -127,10 +126,9 @@ fun SignalsScreen(
                         fontFamily = OpenChartMono,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -176,7 +174,6 @@ fun SignalsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(9.dp))
                     .background(DvColors.BgSurface)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(9.dp))
                     .padding(12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +231,6 @@ fun SignalsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(9.dp))
                         .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(9.dp))
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -259,7 +255,6 @@ fun SignalsScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(5.dp))
                                     .background(DvColors.BgSurface)
-                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(5.dp))
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }
@@ -413,10 +408,9 @@ fun SignalsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Row(
@@ -425,9 +419,13 @@ fun SignalsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (ob.bullish) "Bullish OB" else "Bearish OB",
+                                text = buildString {
+                                    append(if (ob.bullish) "Bullish OB" else "Bearish OB")
+                                    append(" · ")
+                                    append(if (ob.mitigated) "Mitigated" else if (ob.touches == 0) "Fresh" else "${ob.touches}× tested")
+                                },
                                 color = col,
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
@@ -465,22 +463,56 @@ fun SignalsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
                             text = pat.name,
                             color = col,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
                             text = if (pat.confirmed) "Breakout Confirmed" else "Forming",
                             color = DvColors.TextSecondary,
                             fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+
+            val divs = analysis.indicators.rsiMulti.divergences
+            if (divs.isNotEmpty()) {
+                Text(
+                    text = "RSI Divergences",
+                    color = DvColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                divs.forEach { d ->
+                    val col = if (d.bullish) DvColors.Bull else DvColors.Bear
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (d.bullish) "Regular Bullish Divergence" else "Regular Bearish Divergence",
+                            color = col,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = String.format(Locale.US, "RSI %.0f → %.0f", d.fromRsi, d.toRsi),
+                            color = DvColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontFamily = OpenChartMono,
                         )
                     }
                 }

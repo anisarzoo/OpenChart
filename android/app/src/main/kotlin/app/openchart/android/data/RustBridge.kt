@@ -60,6 +60,15 @@ object RustBridge {
         keyA: String,
         keyB: String,
     ): String
+    @JvmStatic private external fun nativeFetchCompareSeries(
+        source: String,
+        symbol: String,
+        timeframe: String,
+        limit: Int,
+    ): String
+    @JvmStatic private external fun nativeStartWatchlistStream(itemsJson: String): String
+    @JvmStatic private external fun nativePollWatchlistStream(): String
+    @JvmStatic private external fun nativeStopWatchlistStream(): String
 
     suspend fun initEngine(): Result<String> = withContext(Dispatchers.IO) {
         JsonParsers.unwrapData(nativeInit()) { it.toString() }
@@ -104,6 +113,8 @@ object RustBridge {
             put("ema_slow", params.emaSlow)
             put("st_period", params.supertrendPeriod)
             put("st_mult", params.supertrendMult)
+            put("show_mitigated_obs", params.showMitigatedObs)
+            put("consensus_mode", params.consensusMode)
         }.toString()
         JsonParsers.unwrapData(nativeAnalyzeChartWithParams(sourceSlug, symbol, timeframe, limit, paramsJson)) {
             JsonParsers.parseChartAnalysis(it as JSONObject)
@@ -200,5 +211,39 @@ object RustBridge {
         withContext(Dispatchers.IO) {
             JsonParsers.unwrapData(nativeSetApiKey(provider, keyA, keyB)) { it.toString() }
         }
+
+    suspend fun fetchCompareSeries(
+        sourceSlug: String,
+        symbol: String,
+        timeframe: String,
+        limit: Int = 500,
+    ): Result<CompareSeries> = withContext(Dispatchers.IO) {
+        JsonParsers.unwrapData(nativeFetchCompareSeries(sourceSlug, symbol, timeframe, limit)) {
+            JsonParsers.parseCompareSeries(it as JSONObject)
+        }
+    }
+
+    suspend fun startWatchlistStream(items: List<WatchlistEntry>): Result<String> =
+        withContext(Dispatchers.IO) {
+            val arr = JSONArray()
+            for (item in items) {
+                if (item.sourceSlug.equals("BINANCE", ignoreCase = true)) {
+                    arr.put(JSONObject().apply { put("source_slug", item.sourceSlug); put("symbol", item.symbol) })
+                }
+            }
+            if (arr.length() == 0) return@withContext Result.success("none")
+            JsonParsers.unwrapData(nativeStartWatchlistStream(arr.toString())) { it.toString() }
+        }
+
+    suspend fun pollWatchlistStream(): Result<Map<String, WatchlistQuote>> =
+        withContext(Dispatchers.IO) {
+            JsonParsers.unwrapData(nativePollWatchlistStream()) {
+                JsonParsers.parseWatchlistTicks(it as JSONArray)
+            }
+        }
+
+    suspend fun stopWatchlistStream(): Result<String> = withContext(Dispatchers.IO) {
+        JsonParsers.unwrapData(nativeStopWatchlistStream()) { it.toString() }
+    }
 }
 

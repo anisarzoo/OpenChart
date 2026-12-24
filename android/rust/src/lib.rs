@@ -1080,6 +1080,110 @@ pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeSetApiKe
     })
 }
 
+#[derive(Serialize)]
+struct ComparePointDto {
+    t: i64,
+    c: f64,
+}
+
+#[derive(Serialize)]
+struct CompareSeriesDto {
+    source_slug: String,
+    symbol: String,
+    points: Vec<ComparePointDto>,
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeFetchCompareSeries(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    source: JString<'_>,
+    symbol: JString<'_>,
+    timeframe: JString<'_>,
+    limit: jint,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let src_str = read_str(env, &source);
+        let sym = read_str(env, &symbol);
+        let tf_str = read_str(env, &timeframe);
+        let Ok(src) = parse_source(&src_str) else {
+            return err_json("unknown venue");
+        };
+        let Ok(tf) = Timeframe::parse(&tf_str) else {
+            return err_json("invalid timeframe");
+        };
+        let instrument = InstrumentId::new(src, &sym);
+        let vs = instrument.venue_symbol();
+        let req = CandleRequest::latest(&vs, tf, limit.clamp(60, 500) as usize);
+        let bars = match Engine::global().venues.venue(src).candles().fetch(&req).map(normalize) {
+            Ok(v) => v,
+            Err(e) => return err_json(&format!("{:?}", e.kind)),
+        };
+        let points = bars
+            .into_iter()
+            .filter(|b| b.close.is_finite())
+            .map(|b| ComparePointDto {
+                t: b.open_time,
+                c: b.close,
+            })
+            .collect();
+        ok_json(CompareSeriesDto {
+            source_slug: src_str,
+            symbol: instrument.canonical_symbol(),
+            points,
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeStartWatchlistStream(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    items_json: JString<'_>,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let raw = read_str(env, &items_json);
+        let items: Vec<QuoteQueryItem> = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => return err_json(&format!("bad stream json: {e}")),
+        };
+        let mut spot = Vec::new();
+        let mut perp = Vec::new();
+        for item in items {
+            if item.source_slug.eq_ignore_ascii_case("BINANCE") {
+                if item.symbol.to_ascii_uppercase().ends_with(".P") {
+                    perp.push(item.symbol);
+                } else {
+                    spot.push(item.symbol);
+                }
+            }
+        }
+        streams::WatchlistStreamManager::global().start_binance(spot, perp);
+        ok_json("started")
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativePollWatchlistStream(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jstring {
+    guard_jni(&mut env, |_| {
+        ok_json(streams::WatchlistStreamManager::global().drain_ticks())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeStopWatchlistStream(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jstring {
+    guard_jni(&mut env, |_| {
+        streams::WatchlistStreamManager::global().stop();
+        ok_json("stopped")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

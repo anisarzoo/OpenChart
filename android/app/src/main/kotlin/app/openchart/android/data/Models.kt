@@ -227,6 +227,8 @@ data class OrderBlockBox(
     val avg: Double,
     val mitigated: Boolean,
     val volume: Double,
+    val touches: Int = 0,
+    val strength: Double = 1.0,
 )
 
 @Immutable
@@ -237,6 +239,17 @@ data class OrderBlockSet(
     val mode: String,
     val bullish: List<OrderBlockBox>,
     val bearish: List<OrderBlockBox>,
+)
+
+@Immutable
+data class RsiDivergence(
+    val bullish: Boolean,
+    val fromIdx: Int,
+    val toIdx: Int,
+    val fromPrice: Double,
+    val toPrice: Double,
+    val fromRsi: Double,
+    val toRsi: Double,
 )
 
 @Immutable
@@ -253,6 +266,7 @@ data class RsiMultiResult(
     val oversoldPct: Double,
     val obBars: Set<Int>,
     val osBars: Set<Int>,
+    val divergences: List<RsiDivergence> = emptyList(),
 )
 
 @Immutable
@@ -306,6 +320,7 @@ data class ActivePosition(
 @Immutable
 data class ConsensusSummary(
     val verdict: String,
+    val mode: String = "Balanced",
     val buyVotes: Int,
     val sellVotes: Int,
     val activeCount: Int,
@@ -314,6 +329,13 @@ data class ConsensusSummary(
     val position: ActivePosition,
     val cells: List<ConsensusCell>,
     val signals: List<ConsensusSignal>,
+)
+
+@Immutable
+data class CompareSeries(
+    val sourceSlug: String,
+    val symbol: String,
+    val closesByTime: Map<Long, Double>,
 )
 
 @Immutable
@@ -433,6 +455,8 @@ data class IndicatorParams(
     val emaSlow: Int = 200,
     val supertrendPeriod: Int = 10,
     val supertrendMult: Double = 3.0,
+    val showMitigatedObs: Boolean = false,
+    val consensusMode: String = "balanced",
 )
 
 @Immutable

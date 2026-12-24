@@ -49,6 +49,9 @@ fun IndicatorsSheet(
     onApplyParams: (IndicatorParams) -> Unit = { p -> onSettingsChange(settings.copy(params = p)) },
     onOpenConsensus: () -> Unit,
     onOpenPriceAlert: () -> Unit,
+    compareSymbol: String? = null,
+    onOpenCompare: () -> Unit = {},
+    onClearCompare: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -96,11 +99,21 @@ fun IndicatorsSheet(
                 if (editingSection == "ob") {
                     ParamEditorPanel(
                         onApply = { onApplyParams(draftParams); editingSection = null },
-                        onReset = { draftParams = draftParams.copy(obSwingLength = 5, obBullLimit = 3, obBearLimit = 3, obUseBody = false) },
+                        onReset = { draftParams = draftParams.copy(obSwingLength = 5, obBullLimit = 3, obBearLimit = 3, obUseBody = false, showMitigatedObs = false) },
                     ) {
                         IntStepper("Swing Length", draftParams.obSwingLength, 2, 20) { draftParams = draftParams.copy(obSwingLength = it) }
                         IntStepper("Bullish Limit", draftParams.obBullLimit, 1, 10) { draftParams = draftParams.copy(obBullLimit = it) }
                         IntStepper("Bearish Limit", draftParams.obBearLimit, 1, 10) { draftParams = draftParams.copy(obBearLimit = it) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { draftParams = draftParams.copy(showMitigatedObs = !draftParams.showMitigatedObs) },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Show Mitigated (S/R flip)", color = DvColors.TextSecondary, fontSize = 12.sp)
+                            CompactToggle(checked = draftParams.showMitigatedObs) { draftParams = draftParams.copy(showMitigatedObs = it) }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -212,11 +225,42 @@ fun IndicatorsSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        listOf("balanced" to "Balanced", "trend" to "Trend", "reversal" to "Reversal").forEach { (key, lbl) ->
+                            val sel = p.consensusMode.equals(key, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) DvColors.BgSurface else Color.Transparent)
+                                    .clickable {
+                                        if (!sel) onApplyParams(p.copy(consensusMode = key))
+                                    }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .clickable {
                                 onDismiss()
                                 onOpenConsensus()
                             }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -226,21 +270,53 @@ fun IndicatorsSheet(
                 }
 
                 SheetSectionLabel("QUICK ACTIONS")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(DvColors.BgElevated)
-                        .clickable {
-                            onDismiss()
-                            onOpenPriceAlert()
-                        }
-                        .padding(horizontal = 13.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(text = "Set Price Alert", color = DvColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    Text(text = "+ Add", color = DvColors.OrangeFast, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable {
+                                if (compareSymbol != null) {
+                                    onClearCompare()
+                                } else {
+                                    onDismiss()
+                                    onOpenCompare()
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (compareSymbol != null) "vs $compareSymbol" else "Compare",
+                            color = DvColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = if (compareSymbol != null) "Clear" else "+ Add",
+                            color = if (compareSymbol != null) DvColors.Bear else DvColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable {
+                                onDismiss()
+                                onOpenPriceAlert()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(text = "Price Alert", color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(text = "+ Add", color = DvColors.OrangeFast, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
             }

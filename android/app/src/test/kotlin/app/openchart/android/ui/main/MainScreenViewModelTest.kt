@@ -625,4 +625,24 @@ class MainScreenViewModelTest {
         val r3 = SignalNotificationEvaluator.evaluate(sampleAnalysis(candlesB, rsiMean = rsiOversold), prefs, true, r1.updatedDedup, 1_000_000L + 61 * 60_000L)
         assertEquals(listOf(SignalAlertType.RSI_OVERSOLD), r3.events.map { it.type })
     }
+
+    @Test
+    fun indicatorV3Models_preserveDefaultsForLegacyPayloads() {
+        val ob = OrderBlockBox(bullish = true, startIdx = 0, endIdx = 2, top = 10.0, bottom = 9.0, avg = 9.5, mitigated = false, volume = 100.0)
+        assertEquals(0, ob.touches)
+        assertEquals(1.0, ob.strength, 0.001)
+
+        val rsi = RsiMultiResult(
+            length = 21, steps = 7, overbought = 80.0, oversold = 20.0,
+            mean = emptyList(), fast = emptyList(),
+            currentMean = 50.0, currentFast = 50.0,
+            overboughtPct = 0.0, oversoldPct = 0.0,
+            obBars = emptySet(), osBars = emptySet(),
+        )
+        assertTrue(rsi.divergences.isEmpty())
+
+        val defaults = IndicatorSettings()
+        assertTrue(!defaults.params.showMitigatedObs)
+        assertEquals("balanced", defaults.params.consensusMode)
+    }
 }

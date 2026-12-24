@@ -160,6 +160,8 @@ internal object JsonParsers {
                     avg = o.getDouble("avg"),
                     mitigated = o.getBoolean("mitigated"),
                     volume = o.optDouble("volume", 0.0),
+                    touches = o.optInt("touches", 0),
+                    strength = o.optDouble("strength", 1.0).takeIf { it.isFinite() } ?: 1.0,
                 )
             )
         }
@@ -197,6 +199,26 @@ internal object JsonParsers {
         val osBars = HashSet<Int>(osBarsArr.length())
         for (i in 0 until osBarsArr.length()) osBars.add(osBarsArr.getInt(i))
 
+        val divArr = rsiObj.optJSONArray("divergences")
+        val divergences = if (divArr != null) {
+            buildList(divArr.length()) {
+                for (i in 0 until divArr.length()) {
+                    val d = divArr.getJSONObject(i)
+                    add(
+                        RsiDivergence(
+                            bullish = d.optBoolean("bullish", true),
+                            fromIdx = d.optInt("from_idx", 0),
+                            toIdx = d.optInt("to_idx", 0),
+                            fromPrice = d.optDouble("from_price", 0.0),
+                            toPrice = d.optDouble("to_price", 0.0),
+                            fromRsi = d.optDouble("from_rsi", 50.0),
+                            toRsi = d.optDouble("to_rsi", 50.0),
+                        ),
+                    )
+                }
+            }
+        } else emptyList()
+
         val rsiMulti = RsiMultiResult(
             length = rsiObj.getInt("length"),
             steps = rsiObj.getInt("steps"),
@@ -210,6 +232,7 @@ internal object JsonParsers {
             oversoldPct = rsiObj.getDouble("oversold_pct"),
             obBars = obBars,
             osBars = osBars,
+            divergences = divergences,
         )
 
         val patArr = o.getJSONArray("patterns")
@@ -282,6 +305,7 @@ internal object JsonParsers {
 
         val consensus = ConsensusSummary(
             verdict = consObj.getString("verdict"),
+            mode = consObj.optString("mode", "Balanced"),
             buyVotes = consObj.getInt("buy_votes"),
             sellVotes = consObj.getInt("sell_votes"),
             activeCount = consObj.getInt("active_count"),
@@ -332,6 +356,39 @@ internal object JsonParsers {
             if (closes.size >= 4) out["$src:$sym"] = closes
         }
         return out
+    }
+
+    fun parseCompareSeries(o: JSONObject): CompareSeries {
+        val ptsArr = o.optJSONArray("points") ?: JSONArray()
+        val map = LinkedHashMap<Long, Double>(ptsArr.length())
+        for (i in 0 until ptsArr.length()) {
+            val pt = ptsArr.getJSONObject(i)
+            val c = pt.optDouble("c", Double.NaN)
+            if (c.isFinite()) map[pt.getLong("t")] = c
+        }
+        return CompareSeries(
+            sourceSlug = o.getString("source_slug"),
+            symbol = o.getString("symbol"),
+            closesByTime = map,
+        )
+    }
+
+    fun parseWatchlistTicks(arr: JSONArray): Map<String, WatchlistQuote> = buildMap(arr.length()) {
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val q = WatchlistQuote(
+                sourceSlug = o.getString("source_slug"),
+                symbol = o.getString("symbol"),
+                price = o.getDouble("price"),
+                prevPrice = if (o.isNull("open_24h")) null else o.optDouble("open_24h"),
+                change = if (o.isNull("change")) null else o.optDouble("change"),
+                changePct = if (o.isNull("change_pct")) null else o.optDouble("change_pct"),
+                decimals = null,
+                quotedInUnits = false,
+                marketClosed = false,
+            )
+            put(q.key, q)
+        }
     }
 
     private fun JSONObject.optNullableString(key: String): String? =

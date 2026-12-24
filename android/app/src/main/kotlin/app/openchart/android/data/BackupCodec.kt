@@ -305,6 +305,8 @@ object BackupCodec {
             put("emaSlow", p.emaSlow)
             put("stLen", p.supertrendPeriod)
             put("stMult", p.supertrendMult)
+            put("obMitigated", p.showMitigatedObs)
+            put("consMode", p.consensusMode)
         })
     }
 
@@ -347,6 +349,8 @@ object BackupCodec {
                 emaSlow = po.optInt("emaSlow", 200).coerceIn(10, 500),
                 supertrendPeriod = po.optInt("stLen", 10).coerceIn(2, 50),
                 supertrendMult = po.optDouble("stMult", 3.0).coerceIn(0.5, 10.0),
+                showMitigatedObs = po.optBoolean("obMitigated", false),
+                consensusMode = po.optString("consMode", "balanced"),
             )
         } else IndicatorParams()
         return IndicatorSettings(

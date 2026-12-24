@@ -216,7 +216,6 @@ fun DrawingToolsSheet(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (activeTool == DrawToolType.NONE) DvColors.BgHover else DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                             .clickable {
                                 onSelectTool(DrawToolType.NONE)
                                 onDismiss()
@@ -241,7 +240,6 @@ fun DrawingToolsSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(DvColors.BgElevated)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 9.dp),
             ) {
                 if (searchQuery.isEmpty()) {
@@ -849,7 +847,6 @@ fun DrawingPropertiesSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(7.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                     ) {
                         if (textBuf.isEmpty()) Text("Optional label on drawing...", color = DvColors.TextMuted, fontSize = 12.5.sp)
@@ -963,7 +960,6 @@ private fun ActionButton(
         modifier = modifier
             .clip(RoundedCornerShape(7.dp))
             .background(DvColors.BgElevated)
-            .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 10.dp),
         contentAlignment = Alignment.Center,
@@ -1041,7 +1037,6 @@ fun ManageListsSheet(
                         .weight(1f)
                         .clip(RoundedCornerShape(7.dp))
                         .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                 ) {
                     if (newListName.isEmpty()) {
@@ -1064,7 +1059,6 @@ fun ManageListsSheet(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
                         .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                         .clickable(enabled = newListName.isNotBlank()) {
                             onCreateList(newListName.trim())
                             newListName = ""
@@ -1389,7 +1383,6 @@ fun PriceAlertSheet(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(7.dp))
                         .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                         .padding(horizontal = 12.dp, vertical = 11.dp),
                 ) {
                     if (inputText.isEmpty()) {
@@ -1414,7 +1407,6 @@ fun PriceAlertSheet(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
                         .background(DvColors.BgElevated)
-                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                         .clickable(onClick = onDismiss)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 )

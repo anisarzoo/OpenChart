@@ -75,6 +75,7 @@ import app.openchart.android.data.ChartDrawing
 import app.openchart.android.data.ChartPoint
 import app.openchart.android.data.ChartSeriesMath
 import app.openchart.android.data.ChartType
+import app.openchart.android.data.CompareSeries
 import app.openchart.android.data.CrosshairStyle
 import app.openchart.android.data.DrawToolType
 import app.openchart.android.data.DrawingPreferences
@@ -135,6 +136,8 @@ fun ChartCanvas(
     onQuickPriceAlert: (Double) -> Unit = {},
     onUpdatePriceAlert: (String, Double) -> Unit = { _, _ -> },
     onLoadOlderHistory: () -> Unit = {},
+    compareSeries: CompareSeries? = null,
+    onClearCompare: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val candles = analysis.candles
@@ -633,7 +636,7 @@ fun ChartCanvas(
                     }
                 }
 
-                // 4. Order Block Detector Boxes (LuxAlgo 5 3 3 Wick)
+                // 4. Order Block Detector Boxes (LuxAlgo + displacement, touch badge, optional dimmed mitigated zones)
                 if (settings.showOrderBlocks) {
                     val allObs = analysis.indicators.orderBlocks.bullish + analysis.indicators.orderBlocks.bearish
                     for (ob in allObs) {
@@ -643,15 +646,18 @@ fun ChartCanvas(
                         val yTop = priceToY(ob.top)
                         val yBot = priceToY(ob.bottom)
                         val boxH = (yBot - yTop).coerceAtLeast(2f)
-                        val fillColor = if (ob.bullish) obBullFill else obBearFill
-                        val strokeColor = if (ob.bullish) bullMid else bearMid
+                        val fillBase = if (ob.bullish) obBullFill else obBearFill
+                        val strokeBase = if (ob.bullish) bullMid else bearMid
+                        val fillColor = if (ob.mitigated) fillBase.copy(alpha = fillBase.alpha * 0.35f) else fillBase
+                        val strokeColor = if (ob.mitigated) strokeBase.copy(alpha = strokeBase.alpha * 0.45f) else strokeBase
                         drawRect(
                             color = fillColor,
                             topLeft = Offset(xStart, yTop),
                             size = Size(xEnd - xStart, boxH),
                         )
-                        drawLine(strokeColor, Offset(xStart, yTop), Offset(xEnd, yTop), strokeWidth = 1.4f)
-                        drawLine(strokeColor, Offset(xStart, yBot), Offset(xEnd, yBot), strokeWidth = 1.4f)
+                        val edgeEffect = if (ob.mitigated) dashEffect else null
+                        drawLine(strokeColor, Offset(xStart, yTop), Offset(xEnd, yTop), strokeWidth = if (ob.mitigated) 1.0f else 1.4f, pathEffect = edgeEffect)
+                        drawLine(strokeColor, Offset(xStart, yBot), Offset(xEnd, yBot), strokeWidth = if (ob.mitigated) 1.0f else 1.4f, pathEffect = edgeEffect)
                         val yAvg = priceToY(ob.avg)
                         drawLine(
                             color = strokeColor,
@@ -660,6 +666,51 @@ fun ChartCanvas(
                             strokeWidth = 1f,
                             pathEffect = dashEffect,
                         )
+                        if (!ob.mitigated && boxH >= with(density) { 14.dp.toPx() } && xEnd - xStart >= with(density) { 48.dp.toPx() }) {
+                            val label = if (ob.touches == 0) "Fresh" else "${ob.touches}×"
+                            val smallPaint = Paint(badgeTextPaint).apply {
+                                color = (if (ob.bullish) bullColor else bearColor).copy(alpha = 0.85f).toArgb()
+                                textSize = with(density) { 8.5f.sp.toPx() }
+                            }
+                            drawContext.canvas.nativeCanvas.drawText(
+                                label,
+                                (xEnd - smallPaint.measureText(label) - with(density) { 6.dp.toPx() }).coerceAtLeast(xStart + 4f),
+                                yTop + with(density) { 10.dp.toPx() },
+                                smallPaint,
+                            )
+                        }
+                    }
+                }
+
+                // 4.5. Compare Overlay Series (aligned by openTime, normalized to first visible bar)
+                if (compareSeries != null && compareSeries.closesByTime.isNotEmpty() && scaleRefPrice > 0.0) {
+                    val refCmpTime = candles.getOrNull(firstVisibleIdx)?.openTime ?: candles.first().openTime
+                    val refCmpClose = compareSeries.closesByTime[refCmpTime]
+                        ?: (firstVisibleIdx..lastVisibleIdx).firstNotNullOfOrNull { idx -> compareSeries.closesByTime[candles[idx].openTime] }
+                    if (refCmpClose != null && refCmpClose > 1e-12) {
+                        val cmpPath = Path()
+                        var active = false
+                        var drawn = false
+                        for (i in firstVisibleIdx..lastVisibleIdx) {
+                            val cc = compareSeries.closesByTime[candles[i].openTime] ?: continue
+                            val scaledPrice = scaleRefPrice * (cc / refCmpClose)
+                            val cx = barCenterX(i)
+                            val cy = priceToY(scaledPrice)
+                            if (!active) {
+                                cmpPath.moveTo(cx, cy)
+                                active = true
+                            } else {
+                                cmpPath.lineTo(cx, cy)
+                                drawn = true
+                            }
+                        }
+                        if (drawn) {
+                            drawPath(
+                                path = cmpPath,
+                                color = DvColors.OrangeFast.copy(alpha = 0.90f),
+                                style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            )
+                        }
                     }
                 }
 
@@ -1145,6 +1196,32 @@ fun ChartCanvas(
 
                         drawLineSeries(rsi.fast, DvColors.OrangeFast.copy(alpha = 0.8f), 2.0f, firstVisibleIdx, lastVisibleIdx, ::barCenterX, ::rsiToY)
                         drawLineSeries(rsi.mean, rsiLineColor, 2.6f, firstVisibleIdx, lastVisibleIdx, ::barCenterX, ::rsiToY)
+
+                        // Regular Bullish / Bearish RSI Divergence connectors
+                        for (div in rsi.divergences) {
+                            if (div.toIdx < firstVisibleIdx || div.fromIdx > lastVisibleIdx) continue
+                            val dCol = if (div.bullish) bullColor else bearColor
+                            val x1 = barCenterX(div.fromIdx)
+                            val y1 = rsiToY(div.fromRsi)
+                            val x2 = barCenterX(div.toIdx)
+                            val y2 = rsiToY(div.toRsi)
+                            drawLine(dCol, Offset(x1, y1), Offset(x2, y2), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                            drawCircle(dCol, radius = 3.5f, center = Offset(x1, y1))
+                            drawCircle(dCol, radius = 3.5f, center = Offset(x2, y2))
+                            val lbl = if (div.bullish) "Div +" else "Div −"
+                            val dp = Paint(badgeTextPaint).apply {
+                                color = dCol.toArgb()
+                                textSize = with(density) { 8.5f.sp.toPx() }
+                            }
+                            drawContext.canvas.nativeCanvas.drawText(
+                                lbl,
+                                (x2 - dp.measureText(lbl) * 0.5f).safeCoerceIn(4f, plotW - dp.measureText(lbl) - 4f),
+                                if (div.bullish) (y2 + with(density) { 10.dp.toPx() }).coerceAtMost(totalPlotHeightPx - 4f)
+                                else (y2 - with(density) { 4.dp.toPx() }).coerceAtLeast(mainHeightPx + 12f),
+                                dp,
+                            )
+                        }
+
                         if (crosshairIndex in candles.indices) {
                             rsi.mean.getOrNull(crosshairIndex)?.let { rv ->
                                 drawCircle(rsiLineColor, radius = 5f, center = Offset(barCenterX(crosshairIndex), rsiToY(rv)))
@@ -1885,6 +1962,18 @@ fun ChartCanvas(
                     }
                     if (settings.showSupertrend) {
                         Text(text = "Supertrend ${settings.params.supertrendPeriod}/${settings.params.supertrendMult}", color = chartTextMuted, fontSize = 10.sp, maxLines = 1)
+                    }
+                    if (compareSeries != null) {
+                        Text(
+                            text = "vs ${compareSeries.symbol} ×",
+                            color = DvColors.OrangeFast,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onClearCompare)
+                                .padding(horizontal = 3.dp),
+                        )
                     }
                 }
             }

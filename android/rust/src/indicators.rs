@@ -18,6 +18,8 @@ pub struct IndicatorParams {
     pub ema_slow: usize,
     pub st_period: usize,
     pub st_mult: f64,
+    pub show_mitigated_obs: bool,
+    pub consensus_mode: String,
 }
 
 impl Default for IndicatorParams {
@@ -36,6 +38,8 @@ impl Default for IndicatorParams {
             ema_slow: 200,
             st_period: 10,
             st_mult: 3.0,
+            show_mitigated_obs: false,
+            consensus_mode: "balanced".to_owned(),
         }
     }
 }
@@ -44,6 +48,12 @@ impl IndicatorParams {
     pub fn sanitized(&self) -> Self {
         let rsi_os = self.rsi_os.clamp(5.0, 45.0);
         let rsi_ob = self.rsi_ob.clamp(55.0, 95.0).max(rsi_os + 10.0);
+        let consensus_mode = match self.consensus_mode.to_ascii_lowercase().as_str() {
+            "trend" => "trend",
+            "reversal" => "reversal",
+            _ => "balanced",
+        }
+        .to_owned();
         Self {
             ob_swing_length: self.ob_swing_length.clamp(2, 20),
             ob_bull_limit: self.ob_bull_limit.clamp(1, 10),
@@ -58,6 +68,8 @@ impl IndicatorParams {
             ema_slow: self.ema_slow.clamp(10, 500),
             st_period: self.st_period.clamp(2, 50),
             st_mult: self.st_mult.clamp(0.5, 10.0),
+            show_mitigated_obs: self.show_mitigated_obs,
+            consensus_mode,
         }
     }
 }
@@ -92,6 +104,8 @@ pub struct OrderBlockBox {
     pub avg: f64,
     pub mitigated: bool,
     pub volume: f64,
+    pub touches: u16,
+    pub strength: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -102,6 +116,17 @@ pub struct OrderBlockSet {
     pub mode: &'static str,
     pub bullish: Vec<OrderBlockBox>,
     pub bearish: Vec<OrderBlockBox>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RsiDivergence {
+    pub bullish: bool,
+    pub from_idx: usize,
+    pub to_idx: usize,
+    pub from_price: f64,
+    pub to_price: f64,
+    pub from_rsi: f64,
+    pub to_rsi: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -123,6 +148,7 @@ pub struct RsiMultiResult {
     /// Bar indices currently in overbought or oversold extreme zone.
     pub ob_bars: Vec<usize>,
     pub os_bars: Vec<usize>,
+    pub divergences: Vec<RsiDivergence>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -146,7 +172,7 @@ pub struct ChartPattern {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ConsensusCell {
-    pub name: &'static str,
+    pub name: String,
     pub category: &'static str,
     /// `1` Buy, `-1` Sell, `0` Neutral.
     pub vote: i8,
@@ -181,6 +207,7 @@ pub struct ActivePosition {
 pub struct ConsensusSummary {
     /// `"STRONG BUY"`, `"BUY"`, `"NEUTRAL"`, `"SELL"`, `"STRONG SELL"`.
     pub verdict: &'static str,
+    pub mode: &'static str,
     pub buy_votes: u8,
     pub sell_votes: u8,
     pub active_count: u8,
@@ -206,10 +233,18 @@ pub fn compute_all_with_params(candles: &[Kline], params: &IndicatorParams) -> I
     let ema200 = ema(&closes, p.ema_slow);
     let atr14 = atr(candles, 14);
     let supertrend = supertrend_series(candles, p.st_period, p.st_mult);
-    let order_blocks = detect_order_blocks(candles, &atr14, p.ob_swing_length, p.ob_bull_limit, p.ob_bear_limit, p.ob_use_body);
-    let rsi_multi = compute_rsi_multi(&closes, p.rsi_length, p.rsi_steps, p.rsi_ob, p.rsi_os);
+    let order_blocks = detect_order_blocks(
+        candles,
+        &atr14,
+        p.ob_swing_length,
+        p.ob_bull_limit,
+        p.ob_bear_limit,
+        p.ob_use_body,
+        p.show_mitigated_obs,
+    );
+    let rsi_multi = compute_rsi_multi(candles, &closes, p.rsi_length, p.rsi_steps, p.rsi_ob, p.rsi_os);
     let patterns = detect_major_patterns(candles, &atr14, 5, 5);
-    let consensus = compute_consensus_16(candles, &ema20, &ema50, &ema200, &atr14, &supertrend);
+    let consensus = compute_consensus_16(candles, &p, &ema20, &ema50, &ema200, &atr14, &supertrend);
 
     IndicatorBundle {
         ema20,
@@ -446,7 +481,8 @@ fn fmt_price(v: f64) -> String {
 }
 
 /// Order Block Detector matching LuxAlgo defaults (`swing_length = 5, bull = 3, bear = 3, mode = Wick`),
-/// refined with displacement check and last-opposing-candle origin selection.
+/// refined with displacement check, last-opposing-candle origin selection, touch count, and volume strength.
+#[allow(clippy::too_many_arguments)]
 pub fn detect_order_blocks(
     candles: &[Kline],
     atr14: &[Option<f64>],
@@ -454,6 +490,7 @@ pub fn detect_order_blocks(
     bull_limit: usize,
     bear_limit: usize,
     use_body: bool,
+    show_mitigated: bool,
 ) -> OrderBlockSet {
     let n = candles.len();
     let mode = if use_body { "Body" } else { "Wick" };
@@ -467,6 +504,9 @@ pub fn detect_order_blocks(
             bearish: Vec::new(),
         };
     }
+
+    let vols: Vec<f64> = candles.iter().map(|c| c.volume.max(0.0)).collect();
+    let vol_sma20 = sma(&vols, 20);
 
     let mut last_swing_high: Option<(usize, f64)> = None;
     let mut last_swing_low: Option<(usize, f64)> = None;
@@ -539,6 +579,12 @@ pub fn detect_order_blocks(
                     (ob_candle.low, ob_candle.high)
                 };
                 if top > bottom {
+                    let avg_vol = vol_sma20.get(ob_idx).and_then(|v| *v).unwrap_or(0.0);
+                    let strength = if avg_vol > 1e-9 {
+                        (ob_candle.volume.max(0.0) / avg_vol).clamp(0.1, 10.0)
+                    } else {
+                        1.0
+                    };
                     all_bull.push(OrderBlockBox {
                         bullish: true,
                         start_idx: ob_idx,
@@ -548,6 +594,8 @@ pub fn detect_order_blocks(
                         avg: 0.5 * (top + bottom),
                         mitigated: false,
                         volume: ob_candle.volume,
+                        touches: 0,
+                        strength,
                     });
                 }
             }
@@ -586,6 +634,12 @@ pub fn detect_order_blocks(
                     (ob_candle.low, ob_candle.high)
                 };
                 if top > bottom {
+                    let avg_vol = vol_sma20.get(ob_idx).and_then(|v| *v).unwrap_or(0.0);
+                    let strength = if avg_vol > 1e-9 {
+                        (ob_candle.volume.max(0.0) / avg_vol).clamp(0.1, 10.0)
+                    } else {
+                        1.0
+                    };
                     all_bear.push(OrderBlockBox {
                         bullish: false,
                         start_idx: ob_idx,
@@ -595,32 +649,57 @@ pub fn detect_order_blocks(
                         avg: 0.5 * (top + bottom),
                         mitigated: false,
                         volume: ob_candle.volume,
+                        touches: 0,
+                        strength,
                     });
                 }
             }
         }
 
-        // Check mitigation on bars after creation
+        // Check touches and mitigation on bars after creation.
         for ob in &mut all_bull {
-            if !ob.mitigated && i > ob.start_idx && candles[i].close < ob.bottom {
-                ob.mitigated = true;
-                ob.end_idx = i;
+            if !ob.mitigated && i > ob.start_idx {
+                if candles[i].close < ob.bottom {
+                    ob.mitigated = true;
+                    ob.end_idx = i;
+                } else if i > ob.start_idx + 1 && candles[i].low <= ob.top && candles[i].high >= ob.bottom {
+                    ob.touches = ob.touches.saturating_add(1);
+                }
             }
         }
         for ob in &mut all_bear {
-            if !ob.mitigated && i > ob.start_idx && candles[i].close > ob.top {
-                ob.mitigated = true;
-                ob.end_idx = i;
+            if !ob.mitigated && i > ob.start_idx {
+                if candles[i].close > ob.top {
+                    ob.mitigated = true;
+                    ob.end_idx = i;
+                } else if i > ob.start_idx + 1 && candles[i].high >= ob.bottom && candles[i].low <= ob.top {
+                    ob.touches = ob.touches.saturating_add(1);
+                }
             }
         }
     }
 
-    let filter_latest = |mut boxes: Vec<OrderBlockBox>, limit: usize| -> Vec<OrderBlockBox> {
-        let mut active: Vec<OrderBlockBox> = boxes.drain(..).filter(|b| !b.mitigated).collect();
+    let filter_latest = |boxes: Vec<OrderBlockBox>, limit: usize| -> Vec<OrderBlockBox> {
+        let mut active: Vec<OrderBlockBox> = Vec::new();
+        let mut mitigated: Vec<OrderBlockBox> = Vec::new();
+        for b in boxes {
+            if b.mitigated {
+                mitigated.push(b);
+            } else {
+                active.push(b);
+            }
+        }
         if active.len() > limit {
             active.drain(0..(active.len() - limit));
         }
-        active
+        if show_mitigated && !mitigated.is_empty() {
+            let keep = mitigated.len().min(2);
+            let mut out = mitigated.split_off(mitigated.len() - keep);
+            out.extend(active);
+            out
+        } else {
+            active
+        }
     };
 
     OrderBlockSet {
@@ -633,8 +712,9 @@ pub fn detect_order_blocks(
     }
 }
 
-/// RSI Multi Length (`21 / 7 / 80 / 20 / close`): unique multi-period RSI bundle with OB/OS percentages.
+/// RSI Multi Length (`21 / 7 / 80 / 20 / close`): unique multi-period RSI bundle with OB/OS & divergences.
 pub fn compute_rsi_multi(
+    candles: &[Kline],
     closes: &[f64],
     length: usize,
     steps: usize,
@@ -709,6 +789,8 @@ pub fn compute_rsi_multi(
         0.0
     };
 
+    let divergences = detect_rsi_divergences(candles, &mean, 4);
+
     RsiMultiResult {
         length,
         steps,
@@ -722,7 +804,65 @@ pub fn compute_rsi_multi(
         oversold_pct: os_pct,
         ob_bars,
         os_bars,
+        divergences,
     }
+}
+
+fn detect_rsi_divergences(candles: &[Kline], rsi_mean: &[Option<f64>], w: usize) -> Vec<RsiDivergence> {
+    let n = candles.len().min(rsi_mean.len());
+    if n < w * 2 + 12 {
+        return Vec::new();
+    }
+    let start = n.saturating_sub(140).max(w);
+    let mut lows: Vec<(usize, f64, f64)> = Vec::new();
+    let mut highs: Vec<(usize, f64, f64)> = Vec::new();
+    for p in start..(n - w) {
+        let Some(r) = rsi_mean[p] else { continue };
+        let pl = candles[p].low;
+        let ph = candles[p].high;
+        if ((p - w)..=(p + w)).filter(|&k| k != p).all(|k| candles[k].low > pl) {
+            lows.push((p, pl, r));
+        }
+        if ((p - w)..=(p + w)).filter(|&k| k != p).all(|k| candles[k].high < ph) {
+            highs.push((p, ph, r));
+        }
+    }
+    let mut out = Vec::new();
+    // Latest regular bullish divergence (price lower low, RSI higher low)
+    for pair in lows.windows(2).rev() {
+        let (i1, p1, r1) = pair[0];
+        let (i2, p2, r2) = pair[1];
+        if (6..=60).contains(&(i2 - i1)) && p2 < p1 * 0.998 && r2 > r1 + 2.5 && r1 <= 45.0 {
+            out.push(RsiDivergence {
+                bullish: true,
+                from_idx: i1,
+                to_idx: i2,
+                from_price: p1,
+                to_price: p2,
+                from_rsi: r1,
+                to_rsi: r2,
+            });
+            break;
+        }
+    }
+    // Latest regular bearish divergence (price higher high, RSI lower high)
+    for pair in highs.windows(2).rev() {
+        let (i1, p1, r1) = pair[0];
+        let (i2, p2, r2) = pair[1];
+        if (6..=60).contains(&(i2 - i1)) && p2 > p1 * 1.002 && r2 < r1 - 2.5 && r1 >= 55.0 {
+            out.push(RsiDivergence {
+                bullish: false,
+                from_idx: i1,
+                to_idx: i2,
+                from_price: p1,
+                to_price: p2,
+                from_rsi: r1,
+                to_rsi: r2,
+            });
+            break;
+        }
+    }
+    out
 }
 
 /// Non-spam Major Chart Patterns using ATR-relative tolerances & clamped trendline projections.
@@ -924,12 +1064,143 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
         }
     }
 
+    // 4. Head & Shoulders (bearish) / Inverse H&S (bullish)
+    if piv_highs.len() >= 3 {
+        for win in piv_highs.windows(3).rev() {
+            let (s1_i, s1_p) = win[0];
+            let (h_i, h_p) = win[1];
+            let (s2_i, s2_p) = win[2];
+            if s1_i < cutoff || h_i <= s1_i + 3 || s2_i <= h_i + 3 || s2_i - s1_i > 100 {
+                continue;
+            }
+            let shoulder_diff = (s1_p - s2_p).abs() / s1_p.max(s2_p).max(1e-9);
+            let head_clear = h_p > s1_p.max(s2_p) + atr_now * 0.7;
+            if head_clear && shoulder_diff <= eq_tol * 1.4 {
+                let t1 = candles[s1_i..=h_i]
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.low.total_cmp(&b.1.low))
+                    .map(|(off, c)| (s1_i + off, c.low));
+                let t2 = candles[h_i..=s2_i]
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.low.total_cmp(&b.1.low))
+                    .map(|(off, c)| (h_i + off, c.low));
+                if let (Some((t1_i, t1_p)), Some((t2_i, t2_p))) = (t1, t2) {
+                    let neck_avg = 0.5 * (t1_p + t2_p);
+                    let confirmed = candles[s2_i..].iter().any(|c| c.close < neck_avg);
+                    patterns.push(ChartPattern {
+                        name: "Head & Shoulders",
+                        bias: "bearish",
+                        anchor_idx: h_i,
+                        anchor_price: h_p,
+                        segments: vec![
+                            PatternSegment { from_idx: s1_i, from_price: s1_p, to_idx: t1_i, to_price: t1_p },
+                            PatternSegment { from_idx: t1_i, from_price: t1_p, to_idx: h_i, to_price: h_p },
+                            PatternSegment { from_idx: h_i, from_price: h_p, to_idx: t2_i, to_price: t2_p },
+                            PatternSegment { from_idx: t2_i, from_price: t2_p, to_idx: s2_i, to_price: s2_p },
+                            PatternSegment { from_idx: t1_i, from_price: t1_p, to_idx: (n - 1).min(s2_i + 10), to_price: t2_p },
+                        ],
+                        confirmed,
+                    });
+                    break;
+                }
+            }
+        }
+    }
+    if piv_lows.len() >= 3 {
+        for win in piv_lows.windows(3).rev() {
+            let (s1_i, s1_p) = win[0];
+            let (h_i, h_p) = win[1];
+            let (s2_i, s2_p) = win[2];
+            if s1_i < cutoff || h_i <= s1_i + 3 || s2_i <= h_i + 3 || s2_i - s1_i > 100 {
+                continue;
+            }
+            let shoulder_diff = (s1_p - s2_p).abs() / s1_p.max(s2_p).max(1e-9);
+            let head_clear = h_p + atr_now * 0.7 < s1_p.min(s2_p);
+            if head_clear && shoulder_diff <= eq_tol * 1.4 {
+                let p1 = candles[s1_i..=h_i]
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.high.total_cmp(&b.1.high))
+                    .map(|(off, c)| (s1_i + off, c.high));
+                let p2 = candles[h_i..=s2_i]
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.high.total_cmp(&b.1.high))
+                    .map(|(off, c)| (h_i + off, c.high));
+                if let (Some((p1_i, p1_p)), Some((p2_i, p2_p))) = (p1, p2) {
+                    let neck_avg = 0.5 * (p1_p + p2_p);
+                    let confirmed = candles[s2_i..].iter().any(|c| c.close > neck_avg);
+                    patterns.push(ChartPattern {
+                        name: "Inv H&S",
+                        bias: "bullish",
+                        anchor_idx: h_i,
+                        anchor_price: h_p,
+                        segments: vec![
+                            PatternSegment { from_idx: s1_i, from_price: s1_p, to_idx: p1_i, to_price: p1_p },
+                            PatternSegment { from_idx: p1_i, from_price: p1_p, to_idx: h_i, to_price: h_p },
+                            PatternSegment { from_idx: h_i, from_price: h_p, to_idx: p2_i, to_price: p2_p },
+                            PatternSegment { from_idx: p2_i, from_price: p2_p, to_idx: s2_i, to_price: s2_p },
+                            PatternSegment { from_idx: p1_i, from_price: p1_p, to_idx: (n - 1).min(s2_i + 10), to_price: p2_p },
+                        ],
+                        confirmed,
+                    });
+                    break;
+                }
+            }
+        }
+    }
+
+    // 5. Bull / Bear Flag (sharp impulse pole + tight counter-trend consolidation on recent bars)
+    if n >= 30 && atr_now > 1e-12 {
+        let end_idx = n - 1;
+        let flag_len = 10_usize;
+        let pole_len = 10_usize;
+        if end_idx >= flag_len + pole_len + 2 {
+            let flag_start = end_idx - flag_len;
+            let pole_start = flag_start - pole_len;
+            let pole_move = candles[flag_start].close - candles[pole_start].close;
+            let flag_hi = candles[flag_start..=end_idx].iter().map(|c| c.high).fold(f64::NEG_INFINITY, f64::max);
+            let flag_lo = candles[flag_start..=end_idx].iter().map(|c| c.low).fold(f64::INFINITY, f64::min);
+            let flag_span = flag_hi - flag_lo;
+            if pole_move >= atr_now * 3.2 && flag_span <= pole_move * 0.55 && candles[end_idx].close <= flag_hi {
+                patterns.push(ChartPattern {
+                    name: "Bull Flag",
+                    bias: "bullish",
+                    anchor_idx: end_idx,
+                    anchor_price: flag_hi,
+                    segments: vec![
+                        PatternSegment { from_idx: pole_start, from_price: candles[pole_start].close, to_idx: flag_start, to_price: candles[flag_start].close },
+                        PatternSegment { from_idx: flag_start, from_price: flag_hi, to_idx: end_idx, to_price: flag_hi },
+                        PatternSegment { from_idx: flag_start, from_price: flag_lo, to_idx: end_idx, to_price: flag_lo },
+                    ],
+                    confirmed: candles[end_idx].close > flag_hi - flag_span * 0.15,
+                });
+            } else if -pole_move >= atr_now * 3.2 && flag_span <= (-pole_move) * 0.55 && candles[end_idx].close >= flag_lo {
+                patterns.push(ChartPattern {
+                    name: "Bear Flag",
+                    bias: "bearish",
+                    anchor_idx: end_idx,
+                    anchor_price: flag_lo,
+                    segments: vec![
+                        PatternSegment { from_idx: pole_start, from_price: candles[pole_start].close, to_idx: flag_start, to_price: candles[flag_start].close },
+                        PatternSegment { from_idx: flag_start, from_price: flag_hi, to_idx: end_idx, to_price: flag_hi },
+                        PatternSegment { from_idx: flag_start, from_price: flag_lo, to_idx: end_idx, to_price: flag_lo },
+                    ],
+                    confirmed: candles[end_idx].close < flag_lo + flag_span * 0.15,
+                });
+            }
+        }
+    }
+
     patterns.truncate(4);
     patterns
 }
 
 fn compute_consensus_16(
     candles: &[Kline],
+    params: &IndicatorParams,
     ema20: &[Option<f64>],
     ema50: &[Option<f64>],
     ema200: &[Option<f64>],
@@ -938,9 +1209,15 @@ fn compute_consensus_16(
 ) -> ConsensusSummary {
     let n = candles.len();
     let closes: Vec<f64> = candles.iter().map(|c| c.close).collect();
+    let mode_label = match params.consensus_mode.as_str() {
+        "trend" => "Trend",
+        "reversal" => "Reversal",
+        _ => "Balanced",
+    };
     if n < 30 {
         return ConsensusSummary {
             verdict: "NEUTRAL",
+            mode: mode_label,
             buy_votes: 0,
             sell_votes: 0,
             active_count: 0,
@@ -968,6 +1245,19 @@ fn compute_consensus_16(
     let (adx_vote, adx_mag) = compute_adx_votes(candles, 14);
     let (mfi_vote, obv_vote, vwma_vote, has_volume) = compute_volume_votes(candles);
 
+    let trend_w: u8 = if params.consensus_mode == "trend" { 2 } else { 1 };
+    let rev_w: u8 = if params.consensus_mode == "reversal" { 2 } else { 1 };
+
+    let tally_w = |v: i8, w: u8, b: &mut u8, s: &mut u8, cb: &mut u8, cs: &mut u8| {
+        if v > 0 {
+            *b = b.saturating_add(w);
+            *cb = cb.saturating_add(1);
+        } else if v < 0 {
+            *s = s.saturating_add(w);
+            *cs = cs.saturating_add(1);
+        }
+    };
+
     // Precompute per-bar vote matrix for closed-bar signals + accurate backtest
     let mut prev_dir: i8 = 0; // 1 long, -1 short
     let mut signals = Vec::new();
@@ -987,23 +1277,13 @@ fn compute_consensus_16(
         let mut str_b = 0_u8;
         let mut str_s = 0_u8;
 
-        let tally = |v: i8, b: &mut u8, s: &mut u8, cb: &mut u8, cs: &mut u8| {
-            if v > 0 {
-                *b += 1;
-                *cb += 1;
-            } else if v < 0 {
-                *s += 1;
-                *cs += 1;
-            }
-        };
-
         // 1. EMA fast/mid
         let v_ema20_50 = match (ema20[i], ema50[i]) {
             (Some(a), Some(b)) if a > b && closes[i] > a => 1,
             (Some(a), Some(b)) if a < b && closes[i] < a => -1,
             _ => 0,
         };
-        tally(v_ema20_50, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
+        tally_w(v_ema20_50, trend_w, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
 
         // 2. EMA mid/slow (only counted in active_cnt once slow EMA has warmed up)
         let ema200_ready = ema200[i].is_some() && ema50[i].is_some();
@@ -1012,7 +1292,7 @@ fn compute_consensus_16(
             (Some(a), Some(b)) if a < b => -1,
             _ => 0,
         };
-        tally(v_ema50_200, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
+        tally_w(v_ema50_200, trend_w, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
 
         // 3. HMA21
         let v_hma = match (hma21[i], hma21[i - 1]) {
@@ -1020,52 +1300,62 @@ fn compute_consensus_16(
             (Some(curr), Some(prev)) if curr < prev && closes[i] < curr => -1,
             _ => 0,
         };
-        tally(v_hma, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
+        tally_w(v_hma, trend_w, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
 
         // 4. Ichimoku
-        tally(ichimoku_vote[i], &mut buy, &mut sell, &mut trend_b, &mut trend_s);
+        tally_w(ichimoku_vote[i], trend_w, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
 
         // 5. Supertrend
         let v_st = supertrend[i].direction;
-        tally(v_st, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
+        tally_w(v_st, trend_w, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
 
         // 6. PSAR
-        tally(psar_dir[i], &mut buy, &mut sell, &mut trend_b, &mut trend_s);
+        tally_w(psar_dir[i], trend_w, &mut buy, &mut sell, &mut trend_b, &mut trend_s);
 
         // 7-8. Bollinger & Keltner (counted in Volatility category)
-        tally(bb_vote[i], &mut buy, &mut sell, &mut vol_b, &mut vol_s);
-        tally(kc_vote[i], &mut buy, &mut sell, &mut vol_b, &mut vol_s);
+        tally_w(bb_vote[i], rev_w, &mut buy, &mut sell, &mut vol_b, &mut vol_s);
+        tally_w(kc_vote[i], 1, &mut buy, &mut sell, &mut vol_b, &mut vol_s);
 
-        // 9. RSI(14)
-        let v_rsi = match rsi14[i] {
-            Some(r) if r <= 38.0 => 1,
-            Some(r) if r >= 62.0 => -1,
-            _ => 0,
+        // 9. RSI(14) — ignored in pure Trend mode so strong rallies don't fight themselves.
+        let v_rsi = if params.consensus_mode == "trend" {
+            0
+        } else {
+            match rsi14[i] {
+                Some(r) if r <= 38.0 => 1,
+                Some(r) if r >= 62.0 => -1,
+                _ => 0,
+            }
         };
-        tally(v_rsi, &mut buy, &mut sell, &mut mom_b, &mut mom_s);
+        tally_w(v_rsi, rev_w, &mut buy, &mut sell, &mut mom_b, &mut mom_s);
 
         // 10. MACD
-        tally(macd_vote[i], &mut buy, &mut sell, &mut mom_b, &mut mom_s);
+        tally_w(macd_vote[i], 1, &mut buy, &mut sell, &mut mom_b, &mut mom_s);
 
         // 11. Stoch
-        tally(stoch_vote[i], &mut buy, &mut sell, &mut mom_b, &mut mom_s);
+        tally_w(stoch_vote[i], rev_w, &mut buy, &mut sell, &mut mom_b, &mut mom_s);
 
         // 12. CCI(20)
-        tally(cci_vote[i], &mut buy, &mut sell, &mut mom_b, &mut mom_s);
+        tally_w(cci_vote[i], rev_w, &mut buy, &mut sell, &mut mom_b, &mut mom_s);
 
         // 13. ADX/DMI
-        tally(adx_vote[i], &mut buy, &mut sell, &mut str_b, &mut str_s);
+        tally_w(adx_vote[i], trend_w, &mut buy, &mut sell, &mut str_b, &mut str_s);
 
         // 14-16. MFI, OBV, VWMA
         if has_volume {
-            tally(mfi_vote[i], &mut buy, &mut sell, &mut str_b, &mut str_s);
-            tally(obv_vote[i], &mut buy, &mut sell, &mut str_b, &mut str_s);
-            tally(vwma_vote[i], &mut buy, &mut sell, &mut str_b, &mut str_s);
+            let mfi_eff = if params.consensus_mode == "trend" { 0 } else { mfi_vote[i] };
+            tally_w(mfi_eff, rev_w, &mut buy, &mut sell, &mut str_b, &mut str_s);
+            tally_w(obv_vote[i], 1, &mut buy, &mut sell, &mut str_b, &mut str_s);
+            tally_w(vwma_vote[i], 1, &mut buy, &mut sell, &mut str_b, &mut str_s);
         }
 
         let active_cnt = (if has_volume { 16_u8 } else { 13_u8 }) - u8::from(!ema200_ready);
-        let req_normal = ((active_cnt as u16 + 1) / 2) as u8;
-        let req_strong = (((active_cnt as u16) * 11 + 15) / 16) as u8;
+        let max_possible_w = match params.consensus_mode.as_str() {
+            "trend" => active_cnt.saturating_add(if ema200_ready { 7 } else { 6 }).saturating_sub(if has_volume { 2 } else { 1 }),
+            "reversal" => active_cnt.saturating_add(if has_volume { 5 } else { 4 }),
+            _ => active_cnt,
+        };
+        let req_normal = ((max_possible_w as u16 + 1) / 2) as u8;
+        let req_strong = (((max_possible_w as u16) * 11 + 15) / 16) as u8;
 
         let bull_cats = (trend_b > 0) as u8 + (vol_b > 0) as u8 + (mom_b > 0) as u8 + (str_b > 0) as u8;
         let bear_cats = (trend_s > 0) as u8 + (vol_s > 0) as u8 + (mom_s > 0) as u8 + (str_s > 0) as u8;
@@ -1158,7 +1448,7 @@ fn compute_consensus_16(
     let ema200_ready_last = ema200[last].is_some() && ema50[last].is_some();
     let cells = vec![
         ConsensusCell {
-            name: "EMA20/50",
+            name: format!("EMA{}/{}", params.ema_fast, params.ema_mid),
             category: "Trend",
             vote: match (ema20[last], ema50[last]) {
                 (Some(a), Some(b)) if a > b && closes[last] > a => 1,
@@ -1171,7 +1461,7 @@ fn compute_consensus_16(
             },
         },
         ConsensusCell {
-            name: "EMA50/200",
+            name: format!("EMA{}/{}", params.ema_mid, params.ema_slow),
             category: "Trend",
             vote: match (ema50[last], ema200[last]) {
                 (Some(a), Some(b)) if a > b => 1,
@@ -1185,7 +1475,7 @@ fn compute_consensus_16(
             },
         },
         ConsensusCell {
-            name: "HMA21",
+            name: "HMA21".to_owned(),
             category: "Trend",
             vote: match (hma21[last], hma21[last - 1]) {
                 (Some(curr), Some(prev)) if curr > prev && closes[last] > curr => 1,
@@ -1195,37 +1485,37 @@ fn compute_consensus_16(
             detail: hma21[last].map_or("-".into(), fmt_price),
         },
         ConsensusCell {
-            name: "Ichimoku",
+            name: "Ichimoku".to_owned(),
             category: "Trend",
             vote: ichimoku_vote[last],
             detail: "Cloud".to_owned(),
         },
         ConsensusCell {
-            name: "Supertrend",
+            name: format!("ST({},{})", params.st_period, params.st_mult),
             category: "Trend",
             vote: supertrend[last].direction,
             detail: supertrend[last].value.map_or("-".into(), fmt_price),
         },
         ConsensusCell {
-            name: "PSAR",
+            name: "PSAR".to_owned(),
             category: "Trend",
             vote: psar_dir[last],
             detail: if psar_dir[last] > 0 { "Below" } else { "Above" }.to_owned(),
         },
         ConsensusCell {
-            name: "Bollinger",
+            name: "Bollinger".to_owned(),
             category: "Volatility",
             vote: bb_vote[last],
             detail: "20, 2.0".to_owned(),
         },
         ConsensusCell {
-            name: "Keltner",
+            name: "Keltner".to_owned(),
             category: "Volatility",
             vote: kc_vote[last],
             detail: "20, 1.5".to_owned(),
         },
         ConsensusCell {
-            name: "RSI(14)",
+            name: "RSI(14)".to_owned(),
             category: "Momentum",
             vote: match rsi14[last] {
                 Some(r) if r <= 38.0 => 1,
@@ -1235,43 +1525,43 @@ fn compute_consensus_16(
             detail: rsi14[last].map_or("-".into(), |r| format!("{r:.1}")),
         },
         ConsensusCell {
-            name: "MACD",
+            name: "MACD".to_owned(),
             category: "Momentum",
             vote: macd_vote[last],
             detail: "12/26/9".to_owned(),
         },
         ConsensusCell {
-            name: "Stoch",
+            name: "Stoch".to_owned(),
             category: "Momentum",
             vote: stoch_vote[last],
             detail: "14,3,3".to_owned(),
         },
         ConsensusCell {
-            name: "CCI(20)",
+            name: "CCI(20)".to_owned(),
             category: "Momentum",
             vote: cci_vote[last],
             detail: "+/-100".to_owned(),
         },
         ConsensusCell {
-            name: "ADX/DMI",
+            name: "ADX/DMI".to_owned(),
             category: "Strength",
             vote: adx_vote[last],
-            detail: "DI+/DI-".to_owned(),
+            detail: adx_mag[last].map_or("DI+/DI-".into(), |a| format!("ADX {a:.0}")),
         },
         ConsensusCell {
-            name: "MFI(14)",
+            name: "MFI(14)".to_owned(),
             category: "Volume",
             vote: if has_volume { mfi_vote[last] } else { 0 },
             detail: if has_volume { "14" } else { "No Vol" }.to_owned(),
         },
         ConsensusCell {
-            name: "OBV",
+            name: "OBV".to_owned(),
             category: "Volume",
             vote: if has_volume { obv_vote[last] } else { 0 },
             detail: if has_volume { "vs EMA" } else { "No Vol" }.to_owned(),
         },
         ConsensusCell {
-            name: "VWMA20",
+            name: "VWMA20".to_owned(),
             category: "Volume",
             vote: if has_volume { vwma_vote[last] } else { 0 },
             detail: if has_volume { "20" } else { "No Vol" }.to_owned(),
@@ -1326,6 +1616,7 @@ fn compute_consensus_16(
 
     ConsensusSummary {
         verdict,
+        mode: mode_label,
         buy_votes,
         sell_votes,
         active_count,
@@ -1759,7 +2050,7 @@ mod tests {
     fn rsi_multi_deduplicates_lengths_and_patterns_stay_bounded() {
         let up = synthetic_trend(100, 1.0, 0.02, true);
         let closes: Vec<f64> = up.iter().map(|c| c.close).collect();
-        let rsi = compute_rsi_multi(&closes, 10, 15, 80.0, 20.0);
+        let rsi = compute_rsi_multi(&up, &closes, 10, 15, 80.0, 20.0);
         assert!(rsi.current_mean >= 0.0 && rsi.current_mean <= 100.0);
 
         let bundle = compute_all(&up);
@@ -1769,6 +2060,24 @@ mod tests {
                 assert!(seg.from_price.is_finite() && seg.to_price.is_finite());
             }
         }
+    }
+
+    #[test]
+    fn dynamic_ema_labels_and_consensus_modes_work() {
+        let up = synthetic_trend(240, 100.0, 0.7, true);
+        let params = IndicatorParams {
+            ema_fast: 9,
+            ema_mid: 21,
+            ema_slow: 100,
+            show_mitigated_obs: true,
+            consensus_mode: "trend".to_owned(),
+            ..IndicatorParams::default()
+        };
+        let bundle = compute_all_with_params(&up, &params);
+        assert_eq!(bundle.consensus.mode, "Trend");
+        assert_eq!(bundle.consensus.cells[0].name, "EMA9/21");
+        assert_eq!(bundle.consensus.cells[1].name, "EMA21/100");
+        assert!(bundle.consensus.buy_votes > bundle.consensus.sell_votes);
     }
 }
 

@@ -1,11 +1,13 @@
 package app.openchart.android.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -88,6 +90,7 @@ fun WatchlistScreen(
     quotes: Map<String, WatchlistQuote>,
     sparklines: Map<String, List<Double>> = emptyMap(),
     quotesRefreshing: Boolean,
+    isStreaming: Boolean = false,
     sortMode: WatchlistSort,
     onSelectList: (String) -> Unit,
     onSortChange: (WatchlistSort) -> Unit,
@@ -160,18 +163,31 @@ fun WatchlistScreen(
             ) {
                 ListsMenuIcon(color = DvColors.TextPrimary, size = 20.dp)
             }
-            Text(
-                text = currentTitle,
-                color = DvColors.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .padding(horizontal = 8.dp)
                     .clickable { showManageLists = true },
-            )
+            ) {
+                Text(
+                    text = currentTitle,
+                    color = DvColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isStreaming) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(DvColors.Bull),
+                    )
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -337,6 +353,32 @@ fun WatchlistScreen(
                         val isActive = entry.key == activeMarketKey
                         val dismissState = rememberSwipeToDismissBoxState()
 
+                        // Subtle animated green/red price-tick flash when live price updates
+                        var prevSeenPrice by remember(entry.key) { mutableStateOf(quote?.price) }
+                        var tickFlashDir by remember(entry.key) { mutableStateOf(0) }
+                        LaunchedEffect(quote?.price) {
+                            val nowP = quote?.price
+                            val oldP = prevSeenPrice
+                            if (nowP != null && oldP != null && nowP != oldP) {
+                                tickFlashDir = if (nowP > oldP) 1 else -1
+                                prevSeenPrice = nowP
+                                delay(420L)
+                                tickFlashDir = 0
+                            } else if (nowP != null && oldP == null) {
+                                prevSeenPrice = nowP
+                            }
+                        }
+                        val rowBaseBg = if (isActive) DvColors.BgSurface else DvColors.BgCanvas
+                        val animatedRowBg by animateColorAsState(
+                            targetValue = when (tickFlashDir) {
+                                1 -> DvColors.Bull.copy(alpha = 0.14f)
+                                -1 -> DvColors.Bear.copy(alpha = 0.14f)
+                                else -> rowBaseBg
+                            },
+                            animationSpec = tween(durationMillis = if (tickFlashDir != 0) 90 else 360),
+                            label = "tickFlash",
+                        )
+
                         LaunchedEffect(dismissState.currentValue) {
                             when (dismissState.currentValue) {
                                 SwipeToDismissBoxValue.StartToEnd -> {
@@ -387,7 +429,7 @@ fun WatchlistScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (isActive) DvColors.BgSurface else DvColors.BgCanvas)
+                                .background(animatedRowBg)
                                 .combinedClickable(
                                     onClick = { onSelectMarket(entry) },
                                     onLongClick = {

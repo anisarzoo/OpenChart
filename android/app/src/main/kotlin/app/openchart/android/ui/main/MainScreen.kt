@@ -1,6 +1,7 @@
 package app.openchart.android.ui.main
 
 import android.Manifest
+import android.app.Activity
 import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -16,6 +18,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +69,7 @@ import app.openchart.android.data.LinePattern
 import app.openchart.android.data.MagnetMode
 import app.openchart.android.data.PriceAlert
 import app.openchart.android.ui.chart.ChartCanvas
+import app.openchart.android.ui.chart.ChartSnapshotter
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.ChartNavIcon
 import app.openchart.android.ui.components.ExploreNavIcon
@@ -117,8 +122,11 @@ fun MainScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val hideBottomNav = state.isFullscreen || (isLandscape && state.activeTab == AppTab.CHART)
     val haptics = LocalHapticFeedback.current
+    val rootView = LocalView.current
+    val coroutineScope = rememberCoroutineScope()
     var hasNotifPermission by remember { mutableStateOf(AlertNotifier.hasPermission(context)) }
     var showSearchSheet by remember { mutableStateOf(false) }
+    var searchInCompareMode by remember { mutableStateOf(false) }
     var showTimeframeSheet by remember { mutableStateOf(false) }
     var showToolsSheet by remember { mutableStateOf(false) }
     var showObjectTreeSheet by remember { mutableStateOf(false) }
@@ -305,6 +313,7 @@ fun MainScreen(
                                     quotes = state.quotes,
                                     sparklines = state.sparklines,
                                     quotesRefreshing = state.quotesRefreshing,
+                                    isStreaming = state.watchlistStreaming,
                                     sortMode = state.watchlistSort,
                                     onSelectList = viewModel::selectWatchlistCategory,
                                     onSortChange = viewModel::setWatchlistSort,
@@ -358,6 +367,11 @@ fun MainScreen(
                                         )
                                     },
                                     onUpdatePriceAlert = viewModel::updatePriceAlertTarget,
+                                    onClearCompare = viewModel::clearCompareMarket,
+                                    onStepReplay = viewModel::stepReplay,
+                                    onToggleReplayPlay = viewModel::toggleReplayPlay,
+                                    onCycleReplaySpeed = viewModel::cycleReplaySpeed,
+                                    onExitReplay = viewModel::exitReplay,
                                     onSelectDrawing = viewModel::selectDrawing,
                                     onEraseDrawing = viewModel::deleteDrawing,
                                     onCommitNewDrawing = viewModel::commitNewDrawing,
@@ -439,6 +453,7 @@ fun MainScreen(
 
     if (showSearchSheet) {
         SymbolSearchSheet(
+            title = if (searchInCompareMode) "Compare Symbol" else "Search Markets",
             query = state.searchQuery,
             activeFilter = state.searchFilter,
             hits = state.searchHits,
@@ -449,11 +464,19 @@ fun MainScreen(
             onFilterChange = viewModel::updateSearchFilter,
             onRetry = viewModel::retrySearch,
             onSelectHit = { hit ->
-                viewModel.selectMarket(hit.sourceSlug, hit.fullSymbol)
+                if (searchInCompareMode) {
+                    viewModel.setCompareMarket(hit.sourceSlug, hit.fullSymbol)
+                } else {
+                    viewModel.selectMarket(hit.sourceSlug, hit.fullSymbol)
+                }
+                searchInCompareMode = false
                 showSearchSheet = false
             },
             onToggleWatchlist = viewModel::toggleHitInCurrentWatchlist,
-            onDismiss = { showSearchSheet = false },
+            onDismiss = {
+                searchInCompareMode = false
+                showSearchSheet = false
+            },
         )
     }
 
@@ -531,6 +554,13 @@ fun MainScreen(
                     currentPrice = state.analysis?.candles?.lastOrNull()?.close,
                 )
             },
+            compareSymbol = state.compareSeries?.symbol,
+            onOpenCompare = {
+                searchInCompareMode = true
+                viewModel.openSearchSheet()
+                showSearchSheet = true
+            },
+            onClearCompare = viewModel::clearCompareMarket,
             onDismiss = { showIndicatorsSheet = false },
         )
     }
@@ -550,6 +580,26 @@ fun MainScreen(
             },
             onToggleFullscreen = viewModel::toggleFullscreen,
             isFullscreen = state.isFullscreen,
+            onStartReplay = viewModel::startReplay,
+            onShareSnapshot = {
+                val act = context as? Activity
+                val ana = state.analysis
+                if (act != null && ana != null) {
+                    val lastPrice = ana.candles.lastOrNull()?.close?.let { Formatters.formatPrice(it, ana.meta) }.orEmpty()
+                    val isDark = DvColors.BgCanvas.red < 0.5f
+                    coroutineScope.launch {
+                        ChartSnapshotter.captureAndShare(
+                            activity = act,
+                            rootView = rootView,
+                            symbol = ana.meta.symbol,
+                            sourceName = ana.meta.sourceName,
+                            timeframe = ana.meta.timeframe,
+                            priceText = lastPrice,
+                            isDark = isDark,
+                        )
+                    }
+                }
+            },
             onResetView = viewModel::triggerResetView,
             onDismiss = { showChartSettingsSheet = false },
         )
@@ -602,6 +652,11 @@ private fun ChartTabView(
     hideChrome: Boolean,
     onQuickPriceAlert: (Double) -> Unit,
     onUpdatePriceAlert: (String, Double) -> Unit,
+    onClearCompare: () -> Unit,
+    onStepReplay: (Int) -> Unit,
+    onToggleReplayPlay: () -> Unit,
+    onCycleReplaySpeed: () -> Unit,
+    onExitReplay: () -> Unit,
     onSelectDrawing: (String?) -> Unit,
     onEraseDrawing: (String) -> Unit,
     onCommitNewDrawing: (DrawToolType, List<ChartPoint>) -> Unit,
@@ -620,7 +675,41 @@ private fun ChartTabView(
     onCrosshairToggle: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val analysis = state.analysis
+    val rawAnalysis = state.analysis
+    val analysis = remember(rawAnalysis, state.replayActive, state.replayEndIdx) {
+        if (rawAnalysis == null || !state.replayActive || state.replayEndIdx !in rawAnalysis.candles.indices) {
+            rawAnalysis
+        } else {
+            val end = state.replayEndIdx
+            val slicedCandles = rawAnalysis.candles.subList(0, end + 1)
+            val ind = rawAnalysis.indicators
+            val obs = ind.orderBlocks
+            rawAnalysis.copy(
+                candles = slicedCandles,
+                indicators = ind.copy(
+                    ema20 = ind.ema20.take(end + 1),
+                    ema50 = ind.ema50.take(end + 1),
+                    ema200 = ind.ema200.take(end + 1),
+                    supertrend = ind.supertrend.take(end + 1),
+                    orderBlocks = obs.copy(
+                        bullish = obs.bullish.filter { it.startIdx <= end }.map { if (it.endIdx > end) it.copy(endIdx = end, mitigated = false) else it },
+                        bearish = obs.bearish.filter { it.startIdx <= end }.map { if (it.endIdx > end) it.copy(endIdx = end, mitigated = false) else it },
+                    ),
+                    rsiMulti = ind.rsiMulti.copy(
+                        mean = ind.rsiMulti.mean.take(end + 1),
+                        fast = ind.rsiMulti.fast.take(end + 1),
+                        obBars = ind.rsiMulti.obBars.filter { it <= end }.toSet(),
+                        osBars = ind.rsiMulti.osBars.filter { it <= end }.toSet(),
+                        divergences = ind.rsiMulti.divergences.filter { it.toIdx <= end },
+                    ),
+                    patterns = ind.patterns.filter { p -> p.segments.all { it.toIdx <= end && it.fromIdx <= end } },
+                    consensus = ind.consensus.copy(
+                        signals = ind.consensus.signals.filter { it.index <= end },
+                    ),
+                ),
+            )
+        }
+    }
     val candles = analysis?.candles.orEmpty()
     val lastCandle = candles.lastOrNull()
     val prevCandle = if (candles.size >= 2) candles[candles.size - 2] else lastCandle
@@ -883,8 +972,74 @@ private fun ChartTabView(
                         onQuickPriceAlert = onQuickPriceAlert,
                         onUpdatePriceAlert = onUpdatePriceAlert,
                         onLoadOlderHistory = onLoadOlderHistory,
+                        compareSeries = state.compareSeries,
+                        onClearCompare = onClearCompare,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    if (state.replayActive && rawAnalysis != null) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 34.dp)
+                                .shadow(6.dp, RoundedCornerShape(9.dp))
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(DvColors.BgSurface.copy(alpha = 0.96f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Replay ${state.replayEndIdx + 1}/${rawAnalysis.candles.size}",
+                                color = DvColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontFamily = OpenChartMono,
+                            )
+                            Text(
+                                text = "‹",
+                                color = DvColors.TextPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(-1) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                            Text(
+                                text = if (state.replayPlaying) "Pause" else "Play",
+                                color = DvColors.BgCanvas,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(DvColors.TextPrimary)
+                                    .clickable(onClick = onToggleReplayPlay)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                            Text(
+                                text = "›",
+                                color = DvColors.TextPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(1) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                            val speedLbl = when (state.replaySpeedMs) {
+                                350L -> "2×"
+                                160L -> "4×"
+                                else -> "1×"
+                            }
+                            Text(
+                                text = speedLbl,
+                                color = DvColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                                fontFamily = OpenChartMono,
+                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(DvColors.BgElevated).clickable(onClick = onCycleReplaySpeed).padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                            Text(
+                                text = "Exit",
+                                color = DvColors.Bear,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable(onClick = onExitReplay).padding(horizontal = 5.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                     if (selectedDrawing != null && state.activeTool == DrawToolType.NONE) {
                         SelectedDrawingFloatingBar(
                             drawing = selectedDrawing,

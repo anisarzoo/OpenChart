@@ -38,7 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import app.openchart.android.data.CrashLogger
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +100,9 @@ fun ProfileScreen(
     var showApiKeysSheet by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
+    var showDiagnosticsSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var lastCrashLog by remember(showDiagnosticsSheet) { mutableStateOf(CrashLogger.readLastCrash(context)) }
 
     val configuredCount = listOf(
         savedCmcKey.isNotBlank(),
@@ -221,6 +228,13 @@ fun ProfileScreen(
                         else -> "${alerts.size} alerts · ${alertHistory.size} history"
                     },
                     onClick = { showAlertsSheet = true },
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(start = 52.dp))
+                SettingsRow(
+                    iconRes = R.drawable.ic_info,
+                    title = "Diagnostics",
+                    subtitle = if (lastCrashLog != null) "Last crash log available" else "No crashes recorded",
+                    onClick = { showDiagnosticsSheet = true },
                 )
             }
             HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
@@ -364,6 +378,106 @@ fun ProfileScreen(
             },
             onDismiss = { showAlertsSheet = false },
         )
+    }
+
+    if (showDiagnosticsSheet) {
+        DiagnosticsSheet(
+            crashLog = lastCrashLog,
+            onClear = {
+                CrashLogger.clearLastCrash(context)
+                lastCrashLog = null
+            },
+            onDismiss = { showDiagnosticsSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiagnosticsSheet(
+    crashLog: String?,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = DvColors.BgSurface,
+        contentColor = DvColors.TextPrimary,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = DvColors.TextMuted.copy(alpha = 0.45f),
+                width = 36.dp,
+                height = 4.dp,
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SheetHeader(title = "Diagnostics", onAction = onDismiss)
+            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+            if (crashLog.isNullOrBlank()) {
+                Text(
+                    text = "No crashes recorded on this device. Logs stay local and are never uploaded.",
+                    color = DvColors.TextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable {
+                                clipboard.setText(AnnotatedString(crashLog))
+                                copied = true
+                            }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(if (copied) "Copied" else "Copy Log", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable(onClick = onClear)
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Clear", color = DvColors.Bear, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(DvColors.BgElevated)
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
+                ) {
+                    Text(
+                        text = crashLog,
+                        color = DvColors.TextSecondary,
+                        fontSize = 10.5.sp,
+                        fontFamily = OpenChartMono,
+                    )
+                }
+            }
+        }
     }
 }
 

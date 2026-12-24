@@ -141,6 +141,8 @@ class WatchlistStore(context: Context) {
             emaSlow = prefs.getInt("param_ema_slow", 200).coerceIn(10, 500),
             supertrendPeriod = prefs.getInt("param_st_len", 10).coerceIn(2, 50),
             supertrendMult = prefs.getFloat("param_st_mult", 3.0f).toDouble(),
+            showMitigatedObs = prefs.getBoolean("param_ob_mitigated", false),
+            consensusMode = prefs.getString("param_cons_mode", "balanced") ?: "balanced",
         )
         return IndicatorSettings(
             showOrderBlocks = prefs.getBoolean("ind_ob", true),
@@ -202,6 +204,8 @@ class WatchlistStore(context: Context) {
             .putInt("param_ema_slow", p.emaSlow)
             .putInt("param_st_len", p.supertrendPeriod)
             .putFloat("param_st_mult", p.supertrendMult.toFloat())
+            .putBoolean("param_ob_mitigated", p.showMitigatedObs)
+            .putString("param_cons_mode", p.consensusMode)
             .apply()
     }
 

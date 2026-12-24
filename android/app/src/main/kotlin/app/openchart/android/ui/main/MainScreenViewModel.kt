@@ -14,12 +14,14 @@ import app.openchart.android.data.ChartAnalysis
 import app.openchart.android.data.ChartDrawing
 import app.openchart.android.data.ChartOpenTarget
 import app.openchart.android.data.ChartPoint
+import app.openchart.android.data.CompareSeries
 import app.openchart.android.data.DrawToolType
 import app.openchart.android.data.DrawingPreferences
 import app.openchart.android.data.DrawingStylePreset
 import app.openchart.android.data.IndicatorParams
 import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.data.MagnetMode
+import app.openchart.android.data.MarketDiskCache
 import app.openchart.android.data.NetworkMonitor
 import app.openchart.android.data.NotificationPrefs
 import app.openchart.android.data.OpenChartBackup
@@ -95,10 +97,18 @@ data class MainUiState(
     val activeAlertBanner: String? = null,
     val backupStatus: String? = null,
     val isOnline: Boolean = true,
+    val compareSeries: CompareSeries? = null,
+    val compareLoading: Boolean = false,
+    val replayActive: Boolean = false,
+    val replayEndIdx: Int = -1,
+    val replayPlaying: Boolean = false,
+    val replaySpeedMs: Long = 700L,
+    val watchlistStreaming: Boolean = false,
 ) {
     val activeMarketKey: String get() = "$sourceSlug:${symbol.uppercase()}"
     val canNavigateBack: Boolean
         get() = showConsensusScreen ||
+            replayActive ||
             isFullscreen ||
             (activeTab == AppTab.CHART && (activeTool != DrawToolType.NONE || selectedDrawingId != null || crosshairLocked)) ||
             tabBackStack.isNotEmpty() ||
@@ -107,6 +117,7 @@ data class MainUiState(
 
 class MainScreenViewModel(application: Application) : AndroidViewModel(application) {
     private val store = WatchlistStore(application)
+    private val diskCache = MarketDiskCache(application)
     private val networkMonitor = NetworkMonitor(application)
     private val _uiState = MutableStateFlow(MainUiState(isOnline = networkMonitor.isOnline.value))
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -121,6 +132,9 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     private var quotesJob: Job? = null
     private var olderJob: Job? = null
     private var sparklinesJob: Job? = null
+    private var compareJob: Job? = null
+    private var replayJob: Job? = null
+    private var watchlistStreamJob: Job? = null
 
     init {
         val (savedSource, savedSymbol, savedTf) = store.loadActiveSelection()
@@ -138,6 +152,9 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val toolStyles = store.loadToolStyles()
         val initialKey = "$savedSource:${savedSymbol.uppercase()}"
         val initialDrawings = store.loadDrawings(initialKey)
+        val cachedQuotes = diskCache.loadQuotes()
+        val cachedSparks = diskCache.loadSparklines()
+        val cachedChart = diskCache.loadChart(savedSource, savedSymbol, savedTf)
         if (notificationPrefs.backgroundChecksEnabled) {
             AlertCheckWorker.schedule(application, true)
         }
@@ -147,8 +164,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 sourceSlug = savedSource,
                 symbol = savedSymbol,
                 timeframe = savedTf,
+                analysis = cachedChart,
+                loading = cachedChart == null,
                 lists = lists,
                 selectedListId = selectedListId,
+                quotes = cachedQuotes,
+                sparklines = cachedSparks,
                 settings = settings,
                 drawingPrefs = drawingPrefs,
                 themeMode = themeMode,
@@ -202,8 +223,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         }
         if (tab == AppTab.WATCHLIST) {
             refreshQuotes(silent = _uiState.value.quotes.isNotEmpty())
-        } else if (tab == AppTab.EXPLORE) {
-            openSearchSheet()
+            startWatchlistLiveStream()
+        } else {
+            stopWatchlistLiveStream()
+            if (tab == AppTab.EXPLORE) {
+                openSearchSheet()
+            }
         }
     }
 
@@ -219,6 +244,10 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val st = _uiState.value
         if (st.showConsensusScreen) {
             _uiState.update { it.copy(showConsensusScreen = false) }
+            return true
+        }
+        if (st.replayActive) {
+            exitReplay()
             return true
         }
         if (st.isFullscreen) {
@@ -699,9 +728,11 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         quotesJob = viewModelScope.launch {
             if (!silent) _uiState.update { it.copy(quotesRefreshing = true) }
             RustBridge.fetchWatchlistQuotes(items).onSuccess { map ->
+                val merged = _uiState.value.quotes + map
+                diskCache.saveQuotes(merged)
                 _uiState.update { st ->
                     st.copy(
-                        quotes = st.quotes + map,
+                        quotes = merged,
                         quotesRefreshing = if (!silent) false else st.quotesRefreshing,
                     )
                 }
@@ -714,11 +745,153 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             sparklinesJob = viewModelScope.launch {
                 RustBridge.fetchSparklines(items).onSuccess { map ->
                     if (map.isNotEmpty()) {
-                        _uiState.update { st -> st.copy(sparklines = st.sparklines + map) }
+                        val merged = _uiState.value.sparklines + map
+                        diskCache.saveSparklines(merged)
+                        _uiState.update { st -> st.copy(sparklines = merged) }
                     }
                 }
             }
         }
+    }
+
+    private fun startWatchlistLiveStream() {
+        val items = _uiState.value.lists.flatMap { it.items }.distinctBy { it.key }
+        val hasBinance = items.any { it.sourceSlug.equals("BINANCE", ignoreCase = true) }
+        if (!hasBinance) return
+        watchlistStreamJob?.cancel()
+        watchlistStreamJob = viewModelScope.launch {
+            RustBridge.startWatchlistStream(items).onSuccess {
+                _uiState.update { it.copy(watchlistStreaming = true) }
+                while (isActive && _uiState.value.activeTab == AppTab.WATCHLIST) {
+                    delay(550L)
+                    RustBridge.pollWatchlistStream().onSuccess { ticks ->
+                        if (ticks.isNotEmpty()) {
+                            _uiState.update { st ->
+                                val nextQuotes = st.quotes.toMutableMap()
+                                ticks.forEach { (k, tick) ->
+                                    val prev = nextQuotes[k]
+                                    nextQuotes[k] = tick.copy(
+                                        decimals = prev?.decimals,
+                                        quotedInUnits = prev?.quotedInUnits ?: false,
+                                    )
+                                }
+                                st.copy(quotes = nextQuotes)
+                            }
+                            evaluateAlerts(ticks.mapValues { it.value.price })
+                        }
+                    }
+                }
+            }.onFailure {
+                _uiState.update { it.copy(watchlistStreaming = false) }
+            }
+        }
+    }
+
+    private fun stopWatchlistLiveStream() {
+        watchlistStreamJob?.cancel()
+        watchlistStreamJob = null
+        _uiState.update { it.copy(watchlistStreaming = false) }
+        viewModelScope.launch { RustBridge.stopWatchlistStream() }
+    }
+
+    fun setCompareMarket(sourceSlug: String, symbol: String) {
+        val st = _uiState.value
+        if (sourceSlug.equals(st.sourceSlug, ignoreCase = true) && symbol.equals(st.symbol, ignoreCase = true)) {
+            clearCompareMarket()
+            return
+        }
+        compareJob?.cancel()
+        _uiState.update { it.copy(compareLoading = true) }
+        compareJob = viewModelScope.launch {
+            RustBridge.fetchCompareSeries(sourceSlug, symbol, st.timeframe, limit = 500)
+                .onSuccess { series ->
+                    _uiState.update { cur ->
+                        val nextStyle = if (cur.settings.effectiveScaleMode == app.openchart.android.data.PriceScaleMode.REGULAR) {
+                            cur.settings.style.copy(scaleMode = app.openchart.android.data.PriceScaleMode.PERCENT)
+                        } else cur.settings.style
+                        val nextSettings = cur.settings.copy(style = nextStyle)
+                        store.saveIndicatorSettings(nextSettings)
+                        cur.copy(compareSeries = series, compareLoading = false, settings = nextSettings)
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(compareLoading = false) }
+                }
+        }
+    }
+
+    fun clearCompareMarket() {
+        compareJob?.cancel()
+        _uiState.update { it.copy(compareSeries = null, compareLoading = false) }
+    }
+
+    fun startReplay() {
+        val candles = _uiState.value.analysis?.candles ?: return
+        if (candles.size < 30) return
+        replayJob?.cancel()
+        val startIdx = (candles.size - 60).coerceAtLeast(20)
+        _uiState.update {
+            it.copy(
+                replayActive = true,
+                replayEndIdx = startIdx,
+                replayPlaying = false,
+                crosshairLocked = false,
+                activeTool = DrawToolType.NONE,
+            )
+        }
+    }
+
+    fun stepReplay(delta: Int) {
+        val maxIdx = (_uiState.value.analysis?.candles?.lastIndex ?: 0).coerceAtLeast(0)
+        _uiState.update { st ->
+            if (!st.replayActive) return@update st
+            val next = (st.replayEndIdx + delta).coerceIn(20.coerceAtMost(maxIdx), maxIdx)
+            st.copy(replayEndIdx = next, replayPlaying = if (next >= maxIdx) false else st.replayPlaying)
+        }
+    }
+
+    fun toggleReplayPlay() {
+        val st = _uiState.value
+        if (!st.replayActive) return
+        if (st.replayPlaying) {
+            replayJob?.cancel()
+            _uiState.update { it.copy(replayPlaying = false) }
+            return
+        }
+        val maxIdx = st.analysis?.candles?.lastIndex ?: return
+        if (st.replayEndIdx >= maxIdx) {
+            _uiState.update { it.copy(replayEndIdx = (maxIdx - 60).coerceAtLeast(20)) }
+        }
+        _uiState.update { it.copy(replayPlaying = true) }
+        replayJob?.cancel()
+        replayJob = viewModelScope.launch {
+            while (isActive && _uiState.value.replayPlaying && _uiState.value.replayActive) {
+                delay(_uiState.value.replaySpeedMs.coerceIn(150L, 1500L))
+                val cur = _uiState.value
+                val end = cur.analysis?.candles?.lastIndex ?: break
+                if (cur.replayEndIdx >= end) {
+                    _uiState.update { it.copy(replayPlaying = false) }
+                    break
+                }
+                _uiState.update { it.copy(replayEndIdx = (it.replayEndIdx + 1).coerceAtMost(end)) }
+            }
+        }
+    }
+
+    fun cycleReplaySpeed() {
+        _uiState.update { st ->
+            val nextMs = when (st.replaySpeedMs) {
+                700L -> 350L
+                350L -> 160L
+                else -> 700L
+            }
+            st.copy(replaySpeedMs = nextMs)
+        }
+    }
+
+    fun exitReplay() {
+        replayJob?.cancel()
+        _uiState.update { it.copy(replayActive = false, replayPlaying = false, replayEndIdx = -1) }
     }
 
     // Drawing tools, editing & preferences
@@ -1047,12 +1220,15 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             store.loadDrawings(marketKey)
         }
 
+        val cached = diskCache.loadChart(sourceSlug, symbol, timeframe)
+        exitReplay()
         _uiState.update {
             it.copy(
                 sourceSlug = sourceSlug,
                 symbol = symbol,
                 timeframe = timeframe,
-                loading = true,
+                analysis = cached ?: it.analysis?.takeIf { a -> a.meta.sourceSlug == sourceSlug && a.meta.symbol == symbol && a.meta.timeframe == timeframe },
+                loading = cached == null,
                 error = null,
                 pendingPoints = emptyList(),
                 selectedDrawingId = null,
@@ -1065,6 +1241,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             val params = _uiState.value.settings.params
             val result = RustBridge.analyzeChart(sourceSlug, symbol, timeframe, limit = 500, params = params)
             result.onSuccess { analysis ->
+                diskCache.saveChart(analysis)
                 val resolvedKey = "${analysis.meta.sourceSlug}:${analysis.meta.symbol.uppercase()}"
                 val loadedDrawings = store.loadDrawings(resolvedKey)
                 _uiState.update {
@@ -1086,6 +1263,9 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     evaluateAlerts(mapOf(resolvedKey to price))
                 }
                 evaluateChartSignals(analysis)
+                _uiState.value.compareSeries?.let { cmp ->
+                    setCompareMarket(cmp.sourceSlug, cmp.symbol)
+                }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -1157,6 +1337,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         quotesJob?.cancel()
         olderJob?.cancel()
         sparklinesJob?.cancel()
-        viewModelScope.launch { RustBridge.stopStream() }
+        compareJob?.cancel()
+        replayJob?.cancel()
+        watchlistStreamJob?.cancel()
+        viewModelScope.launch {
+            RustBridge.stopStream()
+            RustBridge.stopWatchlistStream()
+        }
     }
 }

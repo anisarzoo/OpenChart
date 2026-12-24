@@ -62,6 +62,8 @@ fun ChartSettingsSheet(
     onOpenPriceAlert: () -> Unit,
     onToggleFullscreen: () -> Unit = {},
     isFullscreen: Boolean = false,
+    onStartReplay: () -> Unit = {},
+    onShareSnapshot: () -> Unit = {},
     onResetView: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -239,6 +241,37 @@ fun ChartSettingsSheet(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable {
+                                onDismiss()
+                                onShareSnapshot()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Share PNG", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable {
+                                onDismiss()
+                                onStartReplay()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Bar Replay", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier

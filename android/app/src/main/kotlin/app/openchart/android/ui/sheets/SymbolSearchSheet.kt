@@ -1,7 +1,6 @@
 package app.openchart.android.ui.sheets
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
@@ -45,6 +45,7 @@ import app.openchart.android.data.SearchHit
 import app.openchart.android.data.WatchlistEntry
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.CloseIcon
+import app.openchart.android.ui.components.SheetHeader
 import app.openchart.android.ui.components.StarIcon
 import app.openchart.android.ui.components.TickerLogo
 import app.openchart.android.ui.theme.DvColors
@@ -66,6 +67,7 @@ private val SEARCH_FILTERS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SymbolSearchSheet(
+    title: String = "Search Markets",
     query: String,
     activeFilter: String,
     hits: List<SearchHit>,
@@ -101,46 +103,24 @@ fun SymbolSearchSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 380.dp, max = 640.dp)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Search Markets",
-                    color = DvColors.TextPrimary,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Close",
-                    color = DvColors.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-
+            SheetHeader(title = title, actionLabel = "Done", onAction = onDismiss)
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgElevated)
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
-                            text = "BTC, ETH, SOL, AAPL, ^GSPC, EURUSD...",
+                            text = "BTC, ETH, SOL, AAPL, ^GSPC, EURUSD",
                             color = DvColors.TextMuted,
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -181,30 +161,25 @@ fun SymbolSearchSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SEARCH_FILTERS.forEach { (key, label) ->
                     val selected = activeFilter.equals(key, ignoreCase = true)
                     Text(
                         text = label,
                         color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (selected) DvColors.BgHover else DvColors.BgElevated)
-                            .border(
-                                1.dp,
-                                if (selected) DvColors.TextSecondary else DvColors.Hairline,
-                                RoundedCornerShape(6.dp),
-                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) DvColors.BgHover else Color.Transparent)
                             .clickable { onFilterChange(key) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
 
             when {
@@ -236,13 +211,12 @@ fun SymbolSearchSheet(
                                 text = "Retry",
                                 color = DvColors.TextPrimary,
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(DvColors.BgElevated)
-                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                                     .clickable(onClick = onRetry)
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
                     }
@@ -274,7 +248,7 @@ fun SymbolSearchSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectHit(hit) }
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    .padding(vertical = 10.dp, horizontal = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -293,7 +267,7 @@ fun SymbolSearchSheet(
                                                 text = hit.symbol,
                                                 color = DvColors.TextPrimary,
                                                 fontSize = 14.sp,
-                                                fontWeight = FontWeight.Medium,
+                                                fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false),
@@ -307,11 +281,11 @@ fun SymbolSearchSheet(
                                                 Text(
                                                     text = badge,
                                                     color = DvColors.TextSecondary,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(4.dp))
                                                         .background(DvColors.BgElevated)
-                                                        .border(1.dp, DvColors.Hairline, RoundedCornerShape(4.dp))
                                                         .padding(horizontal = 5.dp, vertical = 1.dp),
                                                 )
                                             }
@@ -339,8 +313,9 @@ fun SymbolSearchSheet(
                                         Text(
                                             text = Formatters.formatPrice(hit.price),
                                             color = DvColors.TextPrimary,
-                                            fontSize = 12.sp,
+                                            fontSize = 12.5.sp,
                                             fontFamily = OpenChartMono,
+                                            fontWeight = FontWeight.Medium,
                                         )
                                     }
                                     Box(
@@ -369,3 +344,4 @@ fun SymbolSearchSheet(
         }
     }
 }
+

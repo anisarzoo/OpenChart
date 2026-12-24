@@ -454,3 +454,159 @@ fn run_polling_loop(
         }
     }
 }
+
+/// Live mini-ticker WebSocket stream for Binance Spot & Futures symbols on the Watchlist tab.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct WatchlistTick {
+    pub source_slug: String,
+    pub symbol: String,
+    pub price: f64,
+    pub open_24h: f64,
+    pub change: f64,
+    pub change_pct: f64,
+}
+
+pub struct WatchlistStreamManager {
+    ticks: Arc<Mutex<std::collections::HashMap<String, WatchlistTick>>>,
+    stop_flag: Arc<AtomicBool>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl WatchlistStreamManager {
+    pub fn global() -> &'static Self {
+        static MANAGER: OnceLock<WatchlistStreamManager> = OnceLock::new();
+        MANAGER.get_or_init(|| Self {
+            ticks: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            workers: Mutex::new(Vec::new()),
+        })
+    }
+
+    pub fn stop(&self) {
+        self.stop_flag.store(true, Ordering::SeqCst);
+        let handles: Vec<JoinHandle<()>> = std::mem::take(&mut *lock(&self.workers));
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    pub fn start_binance(&self, spot_symbols: Vec<String>, perp_symbols: Vec<String>) {
+        self.stop();
+        self.stop_flag.store(false, Ordering::SeqCst);
+        if !spot_symbols.is_empty() {
+            let stop = self.stop_flag.clone();
+            let ticks = self.ticks.clone();
+            let streams = spot_symbols
+                .into_iter()
+                .take(40)
+                .map(|s| format!("{}@miniTicker", s.to_ascii_lowercase()))
+                .collect::<Vec<_>>()
+                .join("/");
+            let url = format!("wss://stream.binance.com:9443/stream?streams={streams}");
+            let h = std::thread::spawn(move || {
+                run_binance_mini_ticker(stop, ticks, "stream.binance.com", 9443, url, false);
+            });
+            lock(&self.workers).push(h);
+        }
+        if !perp_symbols.is_empty() {
+            let stop = self.stop_flag.clone();
+            let ticks = self.ticks.clone();
+            let streams = perp_symbols
+                .into_iter()
+                .take(40)
+                .map(|s| format!("{}@miniTicker", s.trim_end_matches(".P").trim_end_matches(".p").to_ascii_lowercase()))
+                .collect::<Vec<_>>()
+                .join("/");
+            let url = format!("wss://fstream.binance.com/stream?streams={streams}");
+            let h = std::thread::spawn(move || {
+                run_binance_mini_ticker(stop, ticks, "fstream.binance.com", 443, url, true);
+            });
+            lock(&self.workers).push(h);
+        }
+    }
+
+    pub fn drain_ticks(&self) -> Vec<WatchlistTick> {
+        let mut guard = lock(&self.ticks);
+        if guard.is_empty() {
+            return Vec::new();
+        }
+        guard.drain().map(|(_, v)| v).collect()
+    }
+}
+
+fn run_binance_mini_ticker(
+    stop: Arc<AtomicBool>,
+    ticks: Arc<Mutex<std::collections::HashMap<String, WatchlistTick>>>,
+    host: &str,
+    port: u16,
+    url: String,
+    is_perp: bool,
+) {
+    let mut backoff_secs = 1_u64;
+    while !stop.load(Ordering::SeqCst) {
+        let addr_str = format!("{host}:{port}");
+        let Ok(mut addrs) = addr_str.to_socket_addrs() else { return };
+        let Some(addr) = addrs.next() else { return };
+        let tcp_res = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT);
+        if let Ok(tcp) = tcp_res
+            && let Ok((mut socket, _)) = tungstenite::client_tls_with_config(&url, tcp, None, Some(tls_connector()))
+        {
+            backoff_secs = 1;
+            match socket.get_mut() {
+                MaybeTlsStream::Rustls(s) => {
+                    let _ = s.sock.set_read_timeout(Some(READ_TIMEOUT));
+                    let _ = s.sock.set_write_timeout(Some(READ_TIMEOUT));
+                }
+                _ => {}
+            }
+            while !stop.load(Ordering::SeqCst) {
+                match socket.read() {
+                    Ok(Message::Text(t)) => {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(t.as_str()) {
+                            let data = val.get("data").unwrap_or(&val);
+                            let sym_raw = data.get("s").and_then(|x| x.as_str());
+                            let c_val = data.get("c").and_then(|x| x.as_str()).and_then(|s| s.parse::<f64>().ok());
+                            let o_val = data.get("o").and_then(|x| x.as_str()).and_then(|s| s.parse::<f64>().ok());
+                            if let (Some(sr), Some(c), Some(o)) = (sym_raw, c_val, o_val)
+                                && c.is_finite()
+                                && o.is_finite()
+                                && o > 1e-12
+                            {
+                                let symbol = if is_perp { format!("{sr}.P") } else { sr.to_owned() };
+                                let chg = c - o;
+                                let pct = (chg / o) * 100.0;
+                                let key = format!("BINANCE:{symbol}");
+                                lock(&ticks).insert(
+                                    key,
+                                    WatchlistTick {
+                                        source_slug: "BINANCE".to_owned(),
+                                        symbol,
+                                        price: c,
+                                        open_24h: o,
+                                        change: chg,
+                                        change_pct: pct,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    Ok(Message::Ping(p)) => {
+                        let _ = socket.send(Message::Pong(p));
+                    }
+                    Ok(Message::Close(_)) => break,
+                    Err(tungstenite::Error::Io(e))
+                        if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {}
+                    Err(_) => break,
+                    _ => {}
+                }
+            }
+        }
+        for _ in 0..(backoff_secs * 5) {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        backoff_secs = (backoff_secs * 2).min(15);
+    }
+}
