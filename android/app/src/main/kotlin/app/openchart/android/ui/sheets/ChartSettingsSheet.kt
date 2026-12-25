@@ -21,13 +21,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import app.openchart.android.data.CandlePalette
 import app.openchart.android.data.CanvasBgPreset
 import app.openchart.android.data.ChartAnalysis
@@ -48,6 +55,11 @@ import app.openchart.android.ui.theme.OpenChartMono
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val SheetTabularMono = TextStyle(
+    fontFamily = OpenChartMono,
+    fontFeatureSettings = "tnum",
+)
 
 @Composable
 fun ChartSettingsSheet(
@@ -115,23 +127,29 @@ fun ChartSettingsSheet(
                     ) {
                         CandlePalette.entries.forEach { pal ->
                             val sel = st.candlePalette == pal
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
-                                    .clickable { onSettingsChange(settings.copy(style = st.copy(candlePalette = pal))) }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    .heightIn(min = 44.dp)
+                                    .clickable { onSettingsChange(settings.copy(style = st.copy(candlePalette = pal))) },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(pal.upArgb)))
-                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(pal.downArgb)))
-                                Text(
-                                    text = pal.label,
-                                    color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(pal.upArgb)))
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(pal.downArgb)))
+                                    Text(
+                                        text = pal.label,
+                                        color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                }
                             }
                         }
                     }
@@ -149,7 +167,7 @@ fun ChartSettingsSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Volume opacity", color = DvColors.TextSecondary, fontSize = 12.sp)
-                        Text("${(st.volumeOpacity * 100).toInt()}%", color = DvColors.TextPrimary, fontSize = 12.sp, fontFamily = OpenChartMono, fontWeight = FontWeight.Medium)
+                        Text("${(st.volumeOpacity * 100).toInt()}%", color = DvColors.TextPrimary, style = SheetTabularMono.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium))
                     }
                     FlatSlider(
                         value = st.volumeOpacity,
@@ -161,7 +179,7 @@ fun ChartSettingsSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Order block fill", color = DvColors.TextSecondary, fontSize = 12.sp)
-                        Text("${(st.obFillOpacity * 100).toInt()}%", color = DvColors.TextPrimary, fontSize = 12.sp, fontFamily = OpenChartMono, fontWeight = FontWeight.Medium)
+                        Text("${(st.obFillOpacity * 100).toInt()}%", color = DvColors.TextPrimary, style = SheetTabularMono.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium))
                     }
                     FlatSlider(
                         value = st.obFillOpacity,
@@ -174,7 +192,7 @@ fun ChartSettingsSheet(
                 ColorSwatchRow(
                     title = "RSI Line Color",
                     selectedArgb = st.rsiColorArgb,
-                    palette = listOf(0xFF9C6ADEL, 0xFFF59E0BL, 0xFF089981L, 0xFFF43F5EL, 0xFFA78BFAL, 0xFFE8ECF2L),
+                    palette = listOf(0xFF9C6ADEL, 0xFFF59E0BL, 0xFF089981L, 0xFFF43F5EL, 0xFFD4A373L, 0xFFE8ECF2L),
                     onSelect = { onSettingsChange(settings.copy(style = st.copy(rsiColorArgb = it))) },
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -231,13 +249,13 @@ fun ChartSettingsSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (splitViewEnabled) DvColors.BgHover else DvColors.BgElevated)
                             .clickable {
                                 onDismiss()
                                 onToggleSplitView()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -250,13 +268,13 @@ fun ChartSettingsSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
                             .clickable {
                                 onDismiss()
                                 onShareSnapshot()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("Share PNG", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -264,13 +282,13 @@ fun ChartSettingsSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
                             .clickable {
                                 onDismiss()
                                 onStartReplay()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("Bar Replay", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -281,13 +299,13 @@ fun ChartSettingsSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
                             .clickable {
                                 onDismiss()
                                 onOpenPriceAlert()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("+ Alert", color = DvColors.OrangeFast, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -295,13 +313,13 @@ fun ChartSettingsSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
                             .clickable {
                                 onDismiss()
                                 onToggleFullscreen()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(if (isFullscreen) "Exit Full" else "Fullscreen", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
@@ -309,13 +327,13 @@ fun ChartSettingsSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
                             .clickable {
                                 onDismiss()
                                 onResetView()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("Reset View", color = DvColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
@@ -337,7 +355,13 @@ fun MarketStatusSheet(
     onDismiss: () -> Unit,
 ) {
     val last = analysis?.candles?.lastOrNull()
-    val nowMs = System.currentTimeMillis()
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
     val countdown = last?.let { Formatters.formatCountdown(it.closeTime, nowMs) }
     val progress = if (last != null && last.closeTime > last.openTime) {
         ((nowMs - last.openTime).toFloat() / (last.closeTime - last.openTime).toFloat()).coerceIn(0f, 1f)
@@ -352,9 +376,12 @@ fun MarketStatusSheet(
         "polling" -> "Connected · Polling feed"
         else -> "Connecting..."
     }
-    val nowUtc = SimpleDateFormat("EEE, HH:mm 'UTC'", Locale.US).apply {
-        timeZone = java.util.TimeZone.getTimeZone("UTC")
-    }.format(Date(nowMs))
+    val utcFormatter = remember {
+        SimpleDateFormat("EEE, HH:mm:ss 'UTC'", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+    }
+    val nowUtc = utcFormatter.format(Date(nowMs))
 
     FlatSheet(onDismiss = onDismiss) {
         Column(
@@ -364,12 +391,7 @@ fun MarketStatusSheet(
                 .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = analysis?.meta?.symbol ?: symbol,
-                color = DvColors.TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            SheetHeader(title = analysis?.meta?.symbol ?: symbol, onAction = onDismiss)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -397,9 +419,7 @@ fun MarketStatusSheet(
                     Text(
                         text = "Current bar closes in $countdown",
                         color = DvColors.TextPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = OpenChartMono,
+                        style = SheetTabularMono.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     LinearProgressIndicator(
@@ -416,7 +436,7 @@ fun MarketStatusSheet(
             Text(
                 text = "Feed time: $nowUtc",
                 color = DvColors.TextSecondary,
-                fontSize = 12.sp,
+                style = SheetTabularMono.copy(fontSize = 12.sp),
             )
         }
     }
@@ -439,17 +459,23 @@ private fun <T> ChipSection(
         ) {
             items.forEach { (value, label) ->
                 val sel = value == selected
-                Text(
-                    text = label,
-                    color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
-                        .clickable { onSelect(value) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                        .heightIn(min = 44.dp)
+                        .clickable { onSelect(value) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
     }
@@ -481,26 +507,36 @@ private fun ColorSwatchRow(
     palette: List<Long>,
     onSelect: (Long) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(text = title, color = DvColors.TextSecondary, fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             palette.forEach { argb ->
                 val sel = selectedArgb == argb
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(if (sel) DvColors.TextPrimary else Color.Transparent)
-                        .clickable { onSelect(argb) }
-                        .padding(if (sel) 2.5.dp else 0.dp),
+                        .clickable { onSelect(argb) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(21.dp)
+                            .size(if (sel) 28.dp else 22.dp)
                             .clip(CircleShape)
-                            .background(Color(argb)),
-                    )
+                            .background(if (sel) DvColors.TextPrimary else Color.Transparent)
+                            .padding(if (sel) 2.5.dp else 0.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb)),
+                        )
+                    }
                 }
             }
         }

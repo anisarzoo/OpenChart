@@ -2,7 +2,6 @@ package app.openchart.android.ui.sheets
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -36,8 +36,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,13 +67,18 @@ import app.openchart.android.ui.components.TrashIcon
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
 
+private val ToolTabularMono = TextStyle(
+    fontFamily = OpenChartMono,
+    fontFeatureSettings = "tnum",
+)
+
 val DRAW_COLOR_PALETTE = listOf(
     0xFFE8ECF2L,
     0xFF089981L,
     0xFFF23645L,
     0xFFF59E0BL,
     0xFF9C6ADEL,
-    0xFF00BCD4L,
+    0xFFD4A373L,
 )
 
 private val TIMEFRAME_GROUPS = listOf(
@@ -115,21 +121,22 @@ fun TimeframePickerSheet(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (selected) DvColors.TextPrimary else DvColors.BgElevated)
                                     .clickable {
                                         onSelect(tf)
                                         onDismiss()
-                                    }
-                                    .padding(vertical = 10.dp),
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = tf,
                                     color = if (selected) DvColors.BgCanvas else DvColors.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontFamily = OpenChartMono,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    style = ToolTabularMono.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
                                 )
                             }
                         }
@@ -185,29 +192,42 @@ fun DrawingToolsSheet(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Cursor",
-                        color = if (activeTool == DrawToolType.NONE) DvColors.TextPrimary else DvColors.TextSecondary,
-                        fontSize = 12.sp,
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (activeTool == DrawToolType.NONE) DvColors.BgHover else DvColors.BgElevated)
+                            .heightIn(min = 44.dp)
                             .clickable {
                                 onSelectTool(DrawToolType.NONE)
                                 onDismiss()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                    Text(
-                        text = "Done",
-                        color = DvColors.TextSecondary,
-                        fontSize = 13.sp,
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Cursor",
+                            color = if (activeTool == DrawToolType.NONE) DvColors.TextPrimary else DvColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (activeTool == DrawToolType.NONE) DvColors.BgHover else DvColors.BgElevated)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(7.dp))
                             .clickable(onClick = onDismiss)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                    )
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Done",
+                            color = DvColors.TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
 
@@ -242,18 +262,23 @@ fun DrawingToolsSheet(
                 ) {
                     tabs.forEach { tab ->
                         val selected = tab == selectedTab
-                        Text(
-                            text = tab,
-                            color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (selected) DvColors.BgHover else DvColors.BgElevated)
-                                .border(1.dp, if (selected) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(7.dp))
-                                .clickable { selectedTab = tab }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
+                                .heightIn(min = 44.dp)
+                                .clickable { selectedTab = tab },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = tab,
+                                color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) DvColors.BgHover else Color.Transparent)
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -371,26 +396,41 @@ fun DrawingToolsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     DRAW_COLOR_PALETTE.forEach { argb ->
                         val selected = argb == activeColorArgb
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
-                                .background(Color(argb))
-                                .border(
-                                    if (selected) 2.2.dp else 1.dp,
-                                    if (selected) DvColors.TextPrimary else DvColors.Hairline,
-                                    CircleShape,
-                                )
                                 .clickable { onSelectColor(argb) },
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 26.dp else 20.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) DvColors.TextPrimary else Color.Transparent)
+                                    .padding(if (selected) 2.5.dp else 0.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb)),
+                                )
+                            }
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ActionButton("Undo", enabled = canUndo, modifier = Modifier.padding(horizontal = 2.dp), onClick = onUndo)
-                    ActionButton("Redo", enabled = canRedo, modifier = Modifier.padding(horizontal = 2.dp), onClick = onRedo)
+                    ActionButton("Undo", enabled = canUndo, onClick = onUndo)
+                    ActionButton("Redo", enabled = canRedo, onClick = onRedo)
                 }
             }
         }
@@ -418,18 +458,16 @@ private fun ToolTileGrid(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 66.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (selected) DvColors.BgHover else DvColors.BgElevated)
-                            .border(
-                                1.dp,
-                                if (selected) DvColors.TextPrimary else DvColors.Hairline,
-                                RoundedCornerShape(8.dp),
-                            )
-                            .clickable { onSelectTool(tool) }
-                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                            .clickable { onSelectTool(tool) },
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.Center)
+                                .padding(horizontal = 6.dp, vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -442,20 +480,27 @@ private fun ToolTileGrid(
                                 text = tool.label,
                                 color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
                                 fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                             )
                         }
-                        Text(
-                            text = if (isFav) "★" else "☆",
-                            color = if (isFav) DvColors.GoldPattern else DvColors.TextMuted,
-                            fontSize = 12.sp,
+                        Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .clickable { onToggleFavorite(tool) }
-                                .padding(horizontal = 3.dp),
-                        )
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onToggleFavorite(tool) },
+                            contentAlignment = Alignment.TopEnd,
+                        ) {
+                            Text(
+                                text = if (isFav) "★" else "☆",
+                                color = if (isFav) DvColors.GoldPattern else DvColors.TextMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 5.dp, end = 6.dp),
+                            )
+                        }
                     }
                 }
                 repeat(3 - rowTools.size) { Spacer(modifier = Modifier.weight(1f)) }
@@ -574,9 +619,9 @@ private fun UtilityTile(
 ) {
     Column(
         modifier = modifier
+            .heightIn(min = 60.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) DvColors.BgHover else DvColors.BgElevated)
-            .border(1.dp, if (selected) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -621,31 +666,51 @@ fun ObjectTreeSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Object Tree (${drawings.size})", color = DvColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Object Tree (${drawings.size})",
+                    color = DvColors.TextPrimary,
+                    style = TextStyle(
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (drawings.isNotEmpty()) {
-                        Text(
-                            text = "Clear All",
-                            color = DvColors.Bear,
-                            fontSize = 12.5.sp,
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(7.dp))
                                 .clickable {
                                     onClearAll()
                                     onDismiss()
                                 }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Clear All",
+                                color = DvColors.Bear,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Done",
+                            color = DvColors.TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
-                    Text(
-                        text = "Done",
-                        color = DvColors.TextSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                    )
                 }
             }
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
@@ -654,7 +719,10 @@ fun ObjectTreeSheet(
                 Text("No drawings on this chart.", color = DvColors.TextSecondary, fontSize = 12.5.sp, modifier = Modifier.padding(vertical = 16.dp))
             } else {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     drawings.reversed().forEach { d ->
@@ -669,12 +737,11 @@ fun ObjectTreeSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (isSel) DvColors.BgHover else DvColors.BgElevated)
-                                .border(1.dp, if (isSel) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(8.dp))
                                 .clickable {
                                     onSelect(d.id)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                                .padding(start = 11.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -682,17 +749,41 @@ fun ObjectTreeSheet(
                                 ToolGlyph(d.tool, Color(d.colorArgb), 18.dp)
                                 Column {
                                     Text(d.tool.label, color = DvColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Text(detail, color = DvColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = detail,
+                                        color = DvColors.TextSecondary,
+                                        style = ToolTabularMono.copy(fontSize = 11.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.clickable { onToggleVisibility(d.id) }.padding(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable { onToggleVisibility(d.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     EyeToggleIcon(!d.visible, if (d.visible) DvColors.TextSecondary else DvColors.TextMuted, 17.dp)
                                 }
-                                Box(modifier = Modifier.clickable { onToggleLock(d.id) }.padding(4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable { onToggleLock(d.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     LockIcon(d.locked, if (d.locked) DvColors.GoldPattern else DvColors.TextSecondary, 17.dp)
                                 }
-                                Box(modifier = Modifier.clickable { onDelete(d.id) }.padding(4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable { onDelete(d.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     TrashIcon(DvColors.Bear, 17.dp)
                                 }
                             }
@@ -721,10 +812,7 @@ fun DrawingPropertiesSheet(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("${drawing.tool.label} Settings", color = DvColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text("Done", color = DvColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onDismiss).padding(6.dp))
-            }
+            SheetHeader(title = "${drawing.tool.label} Settings", onAction = onDismiss)
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
 
             Column(
@@ -738,17 +826,36 @@ fun DrawingPropertiesSheet(
             // Colors
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Color", color = DvColors.TextSecondary, fontSize = 12.5.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     DRAW_COLOR_PALETTE.forEach { argb ->
                         val sel = drawing.colorArgb == argb
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color(argb))
-                                .border(if (sel) 2.2.dp else 1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, CircleShape)
                                 .clickable { onUpdate(drawing.copy(colorArgb = argb)) },
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (sel) 28.dp else 22.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sel) DvColors.TextPrimary else Color.Transparent)
+                                    .padding(if (sel) 2.5.dp else 0.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb)),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -759,17 +866,21 @@ fun DrawingPropertiesSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1f, 2f, 3f, 4f).forEach { w ->
                         val sel = drawing.lineWidthDp == w
-                        Text(
-                            text = "${w.toInt()}px",
-                            color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
-                            fontSize = 12.sp,
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .heightIn(min = 38.dp)
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
-                                .border(1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(6.dp))
                                 .clickable { onUpdate(drawing.copy(lineWidthDp = w)) }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                        )
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${w.toInt()}px",
+                                color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
+                                style = ToolTabularMono.copy(fontSize = 12.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal),
+                            )
+                        }
                     }
                 }
             }
@@ -780,17 +891,22 @@ fun DrawingPropertiesSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LinePattern.entries.forEach { pat ->
                         val sel = drawing.linePattern == pat
-                        Text(
-                            text = pat.label,
-                            color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
-                            fontSize = 12.sp,
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .heightIn(min = 38.dp)
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(if (sel) DvColors.BgHover else DvColors.BgElevated)
-                                .border(1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(6.dp))
                                 .clickable { onUpdate(drawing.copy(linePattern = pat)) }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                        )
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = pat.label,
+                                color = if (sel) DvColors.TextPrimary else DvColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
                     }
                 }
             }
@@ -891,14 +1007,19 @@ private fun ToggleChip(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(7.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(if (active) DvColors.BgHover else DvColors.BgElevated)
-            .border(1.dp, if (active) DvColors.TextPrimary else DvColors.Hairline, RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 9.dp, horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (active) DvColors.TextPrimary else DvColors.TextSecondary, fontSize = 12.sp)
+        Text(
+            text = text,
+            color = if (active) DvColors.TextPrimary else DvColors.TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
@@ -917,13 +1038,14 @@ private fun ActionButton(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(7.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(DvColors.BgElevated)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 10.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(text = text, color = fg, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -948,27 +1070,7 @@ fun ManageListsSheet(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Watchlist Lists & Categories",
-                    color = DvColors.TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Done",
-                    color = DvColors.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
+            SheetHeader(title = "Watchlist Lists", onAction = onDismiss)
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
 
             // Create new list bar
@@ -980,9 +1082,11 @@ fun ManageListsSheet(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(7.dp))
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BgElevated)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
                     if (newListName.isEmpty()) {
                         Text("New list name (e.g. Swing, Forex)...", color = DvColors.TextMuted, fontSize = 12.5.sp)
@@ -996,20 +1100,25 @@ fun ManageListsSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Text(
-                    text = "+ Create",
-                    color = if (newListName.isNotBlank()) DvColors.Bull else DvColors.TextMuted,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BgElevated)
                         .clickable(enabled = newListName.isNotBlank()) {
                             onCreateList(newListName.trim())
                             newListName = ""
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                )
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "+ Create",
+                        color = if (newListName.isNotBlank()) DvColors.Bull else DvColors.TextMuted,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
 
             Column(
@@ -1017,7 +1126,7 @@ fun ManageListsSheet(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
             lists.forEach { list ->
                 val isSelected = list.id == selectedListId
@@ -1025,20 +1134,16 @@ fun ManageListsSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isSelected) DvColors.BgHover else DvColors.BgElevated)
-                        .border(
-                            1.dp,
-                            if (isSelected) DvColors.TextSecondary else DvColors.Hairline,
-                            RoundedCornerShape(8.dp),
-                        )
                         .clickable {
                             if (!isEditing) {
                                 onSelectList(list.id)
                                 onDismiss()
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(start = 12.dp, end = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1051,54 +1156,75 @@ fun ManageListsSheet(
                             textStyle = TextStyle(color = DvColors.TextPrimary, fontSize = 13.sp),
                             modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            text = "Save",
-                            color = DvColors.Bull,
-                            fontSize = 12.sp,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable {
                                     if (editBuffer.isNotBlank()) {
                                         onRenameList(list.id, editBuffer.trim())
                                     }
                                     editingId = null
                                 }
-                                .padding(horizontal = 8.dp),
-                        )
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Save",
+                                color = DvColors.Bull,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     } else {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
                             Text(
                                 text = list.name,
                                 color = DvColors.TextPrimary,
                                 fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             )
                             Text(
                                 text = "${list.items.size} symbols",
                                 color = DvColors.TextSecondary,
-                                fontSize = 11.sp,
+                                style = ToolTabularMono.copy(fontSize = 11.sp),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Rename",
-                                color = DvColors.TextSecondary,
-                                fontSize = 11.5.sp,
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
                                 modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(6.dp))
                                     .clickable {
                                         editingId = list.id
                                         editBuffer = list.name
                                     }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                            )
-                            if (lists.size > 1) {
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
-                                    text = "Delete",
-                                    color = DvColors.Bear,
+                                    text = "Rename",
+                                    color = DvColors.TextSecondary,
                                     fontSize = 11.5.sp,
-                                    modifier = Modifier
-                                        .clickable { onDeleteList(list.id) }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    fontWeight = FontWeight.Medium,
                                 )
+                            }
+                            if (lists.size > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onDeleteList(list.id) }
+                                        .padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Delete",
+                                        color = DvColors.Bear,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1148,66 +1274,90 @@ fun EntryActionsSheet(
             ) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = if (entry.flagged) "Remove Flag" else "Flag Symbol",
-                    color = DvColors.Bear,
-                    fontSize = 13.sp,
+                Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BgElevated)
                         .clickable {
                             onToggleFlag()
                             onDismiss()
                         }
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                )
-                Text(
-                    text = "+ Price Alert",
-                    color = DvColors.OrangeFast,
-                    fontSize = 13.sp,
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (entry.flagged) "Remove Flag" else "Flag Symbol",
+                        color = DvColors.Bear,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BgElevated)
                         .clickable {
                             onDismiss()
                             onOpenPriceAlert()
                         }
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                )
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "+ Price Alert",
+                        color = DvColors.OrangeFast,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
 
             if (currentListId != "FLAGGED" && (canMoveUp || canMoveDown)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "↑ Move Up",
-                        color = if (canMoveUp) DvColors.TextPrimary else DvColors.TextMuted,
-                        fontSize = 12.5.sp,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
                             .clickable(enabled = canMoveUp) {
                                 onMoveUp()
                                 onDismiss()
                             }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                    )
-                    Text(
-                        text = "↓ Move Down",
-                        color = if (canMoveDown) DvColors.TextPrimary else DvColors.TextMuted,
-                        fontSize = 12.5.sp,
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "↑ Move Up",
+                            color = if (canMoveUp) DvColors.TextPrimary else DvColors.TextMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
                             .clickable(enabled = canMoveDown) {
                                 onMoveDown()
                                 onDismiss()
                             }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                    )
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "↓ Move Down",
+                            color = if (canMoveDown) DvColors.TextPrimary else DvColors.TextMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
 
@@ -1219,37 +1369,48 @@ fun EntryActionsSheet(
             )
             allLists.filter { it.id != currentListId }.forEach { list ->
                 val alreadyIn = list.items.any { it.key == entry.key }
-                Text(
-                    text = if (alreadyIn) "${list.name} (Added)" else "+ ${list.name}",
-                    color = if (alreadyIn) DvColors.TextMuted else DvColors.TextPrimary,
-                    fontSize = 13.sp,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(7.dp))
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BgElevated)
                         .clickable(enabled = !alreadyIn) {
                             onAddToList(list.id)
                             onDismiss()
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                )
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = if (alreadyIn) "${list.name} (Added)" else "+ ${list.name}",
+                        color = if (alreadyIn) DvColors.TextMuted else DvColors.TextPrimary,
+                        fontSize = 13.sp,
+                    )
+                }
             }
 
             if (currentListId != "FLAGGED") {
-                Text(
-                    text = "Remove from Current List",
-                    color = DvColors.Bear,
-                    fontSize = 13.5.sp,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BearSoft)
                         .clickable {
                             onRemoveFromCurrent()
                             onDismiss()
                         }
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                )
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Remove from Current List",
+                        color = DvColors.Bear,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(6.dp))
             }
@@ -1278,85 +1439,99 @@ fun PriceAlertSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "Price Alert · $symbol ($sourceSlug)",
-                color = DvColors.TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            SheetHeader(title = "Price Alert · $symbol ($sourceSlug)", onAction = onDismiss)
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(true to "Crosses Above ▲", false to "Crosses Below ▼").forEach { (isAbove, label) ->
-                    val sel = above == isAbove
-                    Text(
-                        text = label,
-                        color = if (sel) (if (isAbove) DvColors.Bull else DvColors.Bear) else DvColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (sel) (if (isAbove) DvColors.BullSoft else DvColors.BearSoft) else DvColors.BgElevated)
-                            .border(
-                                1.dp,
-                                if (sel) (if (isAbove) DvColors.BullMid else DvColors.BearMid) else DvColors.Hairline,
-                                RoundedCornerShape(7.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(true to "Crosses Above ▲", false to "Crosses Below ▼").forEach { (isAbove, label) ->
+                        val sel = above == isAbove
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) (if (isAbove) DvColors.BullSoft else DvColors.BearSoft) else DvColors.BgElevated)
+                                .clickable { above = isAbove }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (sel) (if (isAbove) DvColors.Bull else DvColors.Bear) else DvColors.TextSecondary,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                             )
-                            .clickable { above = isAbove }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                    )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(text = "Target Price", color = DvColors.TextSecondary, fontSize = 11.5.sp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (inputText.isEmpty()) {
+                            Text(text = "Enter target price...", color = DvColors.TextMuted, fontSize = 13.sp)
+                        }
+                        BasicTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Done,
+                            ),
+                            cursorBrush = SolidColor(DvColors.TextPrimary),
+                            textStyle = ToolTabularMono.copy(color = DvColors.TextPrimary, fontSize = 14.5.sp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text = "Target Price", color = DvColors.TextSecondary, fontSize = 11.5.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(DvColors.BgElevated)
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                ) {
-                    if (inputText.isEmpty()) {
-                        Text(text = "Enter target price...", color = DvColors.TextMuted, fontSize = 13.sp)
-                    }
-                    BasicTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        singleLine = true,
-                        cursorBrush = SolidColor(DvColors.TextPrimary),
-                        textStyle = TextStyle(color = DvColors.TextPrimary, fontSize = 14.sp, fontFamily = OpenChartMono),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Cancel",
-                    color = DvColors.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(DvColors.BgElevated)
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Cancel",
+                        color = DvColors.TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(7.dp))
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(if (valid) DvColors.OrangeFast else DvColors.BgElevated)
                         .clickable(enabled = valid) {
                             onCreate(parsed!!, above)
                             onDismiss()
-                        }
-                        .padding(vertical = 10.dp),
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1367,7 +1542,7 @@ fun PriceAlertSheet(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }

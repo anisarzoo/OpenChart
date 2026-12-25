@@ -1,7 +1,6 @@
 package app.openchart.android.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,14 +35,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,6 +55,11 @@ import app.openchart.android.ui.components.StarIcon
 import app.openchart.android.ui.components.TickerLogo
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
+
+private val ExploreTabularMono = TextStyle(
+    fontFamily = OpenChartMono,
+    fontFeatureSettings = "tnum",
+)
 
 private val EXPLORE_FILTERS = listOf(
     "ALL" to "All",
@@ -105,7 +114,7 @@ fun ExploreScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DvColors.BgSurface)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -117,19 +126,26 @@ fun ExploreScreen(
             )
             if (activeList != null) {
                 Box {
-                    Text(
-                        text = "${activeList.name} ▾",
-                        color = DvColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(DvColors.BgElevated)
+                            .heightIn(min = 44.dp)
                             .clickable { showTargetMenu = true }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${activeList.name} ▾",
+                            color = DvColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(DvColors.BgElevated)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                     DropdownMenu(
                         expanded = showTargetMenu,
                         onDismissRequest = { showTargetMenu = false },
@@ -139,12 +155,22 @@ fun ExploreScreen(
                             val isSel = list.id == activeList.id
                             DropdownMenuItem(
                                 text = {
-                                    Text(
-                                        text = "${list.name} (${list.items.size})",
-                                        color = if (isSel) DvColors.TextPrimary else DvColors.TextSecondary,
-                                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 13.sp,
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = list.name,
+                                            color = if (isSel) DvColors.TextPrimary else DvColors.TextSecondary,
+                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontSize = 13.sp,
+                                        )
+                                        Text(
+                                            text = list.items.size.toString(),
+                                            color = DvColors.TextMuted,
+                                            style = ExploreTabularMono.copy(fontSize = 11.5.sp),
+                                        )
+                                    }
                                 },
                                 onClick = {
                                     targetListChoice = list.id
@@ -161,18 +187,18 @@ fun ExploreScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DvColors.BgSurface)
-                .padding(horizontal = 14.dp)
-                .padding(bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgElevated)
-                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                    .padding(start = 13.dp, end = if (query.isNotEmpty()) 0.dp else 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
@@ -203,9 +229,10 @@ fun ExploreScreen(
                 if (query.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .clickable { onQueryChange("") }
-                            .padding(3.dp),
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
                     ) {
                         CloseIcon(color = DvColors.TextSecondary, size = 14.dp)
                     }
@@ -216,26 +243,42 @@ fun ExploreScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 EXPLORE_FILTERS.forEach { (key, label) ->
                     val selected = activeFilter.equals(key, ignoreCase = true)
-                    Text(
-                        text = label,
-                        color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) DvColors.BgHover else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { onFilterChange(key) }
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
+                            .heightIn(min = 44.dp)
+                            .clickable { onFilterChange(key) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) DvColors.BgHover else Color.Transparent)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
         }
 
         HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+        if (loading && hits.isNotEmpty()) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = DvColors.TextSecondary,
+                trackColor = DvColors.BgSurface,
+            )
+        }
 
         when {
             loading && hits.isEmpty() -> {
@@ -245,7 +288,21 @@ fun ExploreScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(color = DvColors.TextSecondary)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            color = DvColors.TextSecondary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Text(
+                            text = "Searching markets...",
+                            color = DvColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                        )
+                    }
                 }
             }
             error != null && hits.isEmpty() -> {
@@ -253,48 +310,61 @@ fun ExploreScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(24.dp),
+                        .padding(28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = "Market search failed",
                             color = DvColors.TextPrimary,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = error,
                             color = DvColors.TextSecondary,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
+                            textAlign = TextAlign.Center,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Retry",
-                                color = DvColors.TextPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(DvColors.BgElevated)
-                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                                     .clickable(onClick = onRetry)
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                            )
-                            Text(
-                                text = "API Keys",
-                                color = DvColors.TextSecondary,
-                                fontSize = 12.5.sp,
+                                    .padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(DvColors.BgSurface)
-                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                                     .clickable(onClick = onOpenProfile)
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "API Keys",
+                                    color = DvColors.TextSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 }
@@ -303,14 +373,47 @@ fun ExploreScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .padding(28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (query.isBlank()) "Type a symbol to search markets" else "No markets matched \"$query\"",
-                        color = DvColors.TextSecondary,
-                        fontSize = 13.sp,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (query.isBlank()) "Search global markets" else "No markets matched \"$query\"",
+                            color = DvColors.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = if (query.isBlank()) "Try BTC, ETH, SOL, AAPL, ^GSPC, or EURUSD" else "Check spelling or try another venue filter.",
+                            color = DvColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (query.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(DvColors.BgElevated)
+                                    .clickable { onQueryChange("") }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Clear search",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             else -> {
@@ -326,7 +429,7 @@ fun ExploreScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelectHit(hit) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(start = 14.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -338,78 +441,82 @@ fun ExploreScreen(
                                 TickerLogo(
                                     sourceSlug = hit.sourceSlug,
                                     symbol = hit.fullSymbol,
-                                    size = 30.dp,
+                                    size = 32.dp,
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = hit.symbol,
+                                            color = DvColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        val badge = when {
+                                            hit.etf -> "ETF"
+                                            hit.market == "Perpetual" -> "PERP"
+                                            else -> null
+                                        }
+                                        if (badge != null) {
+                                            Text(
+                                                text = badge,
+                                                color = DvColors.TextSecondary,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 0.4.sp,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(DvColors.BgElevated)
+                                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = hit.symbol,
-                                        color = DvColors.TextPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = buildString {
+                                            append(hit.sourceName)
+                                            if (!hit.base.isNullOrBlank() && !hit.quote.isNullOrBlank()) {
+                                                append(" · ${hit.base}/${hit.quote}")
+                                            }
+                                        },
+                                        color = DvColors.TextSecondary,
+                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    val badge = when {
-                                        hit.etf -> "ETF"
-                                        hit.market == "Perpetual" -> "PERP"
-                                        else -> null
-                                    }
-                                    if (badge != null) {
-                                        Text(
-                                            text = badge,
-                                            color = DvColors.TextSecondary,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(DvColors.BgElevated)
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = buildString {
-                                        append(hit.sourceName)
-                                        if (!hit.base.isNullOrBlank() && !hit.quote.isNullOrBlank()) {
-                                            append(" · ${hit.base}/${hit.quote}")
-                                        }
-                                    },
-                                    color = DvColors.TextSecondary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                                 }
                             }
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (hit.price != null && hit.price.isFinite()) {
                                     Text(
                                         text = Formatters.formatPrice(hit.price),
                                         color = DvColors.TextPrimary,
-                                        fontSize = 12.5.sp,
-                                        fontFamily = OpenChartMono,
-                                        fontWeight = FontWeight.Medium,
+                                        style = ExploreTabularMono.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        maxLines = 1,
                                     )
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             if (activeList != null) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onToggleHitInList(hit, activeList.id)
                                             }
-                                        }
-                                        .padding(6.dp),
+                                        },
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     StarIcon(
                                         filled = isWatched,

@@ -1,7 +1,6 @@
 package app.openchart.android.ui.chart
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -13,6 +12,8 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
+import app.openchart.android.R
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.io.FileOutputStream
@@ -68,6 +69,11 @@ object ChartSnapshotter {
         val line = if (isDark) Color.parseColor("#262D3B") else Color.parseColor("#D5DCE6")
         val d = rootView.resources.displayMetrics.density
 
+        val sansBold = runCatching { ResourcesCompat.getFont(activity, R.font.inter_semibold) }.getOrNull()
+            ?: Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        val monoReg = runCatching { ResourcesCompat.getFont(activity, R.font.jetbrains_mono_regular) }.getOrNull()
+            ?: Typeface.MONOSPACE
+
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.color = bg
         c.drawRect(0f, h.toFloat(), w.toFloat(), (h + footerH).toFloat(), p)
@@ -76,12 +82,14 @@ object ChartSnapshotter {
 
         p.color = fg
         p.textSize = 13f * d
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        p.typeface = sansBold
+        p.fontFeatureSettings = "tnum"
         c.drawText("OpenChart  ·  $symbol ($timeframe)", 16f * d, h + footerH * 0.62f, p)
 
         p.color = muted
         p.textSize = 12f * d
-        p.typeface = Typeface.MONOSPACE
+        p.typeface = monoReg
+        p.fontFeatureSettings = "tnum"
         val rightTxt = "$sourceName  $priceText"
         val tw = p.measureText(rightTxt)
         c.drawText(rightTxt, (w - 16f * d - tw).coerceAtLeast(w * 0.45f), h + footerH * 0.62f, p)
@@ -105,4 +113,3 @@ object ChartSnapshotter {
         activity.startActivity(Intent.createChooser(shareIntent, "Share Chart Snapshot"))
     }
 }
-

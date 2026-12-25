@@ -1,17 +1,25 @@
 package app.openchart.android.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.openchart.android.R
 import app.openchart.android.data.DrawToolType
 import app.openchart.android.data.MagnetMode
+import app.openchart.android.ui.theme.DvColors
 
 @Composable
 private fun VectorGlyph(
@@ -94,8 +102,33 @@ fun FlagBookmarkIcon(filled: Boolean, color: Color, size: Dp = 16.dp, contentDes
     VectorGlyph(if (filled) R.drawable.ic_flag_filled else R.drawable.ic_flag_outline, color, size, contentDescription)
 
 @Composable
-fun MagnetIcon(mode: MagnetMode, color: Color, size: Dp = 18.dp, contentDescription: String? = null) =
-    VectorGlyph(R.drawable.ic_magnet, color, size, contentDescription ?: mode.label)
+fun MagnetIcon(mode: MagnetMode, color: Color, size: Dp = 18.dp, contentDescription: String? = null) {
+    val label = contentDescription ?: mode.label
+    if (mode == MagnetMode.STRONG) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .semantics { this.contentDescription = label },
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_magnet),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(size),
+            )
+            // Minimal bare accent dot inside the magnet gap to distinguish STRONG vs WEAK.
+            Canvas(modifier = Modifier.size(size)) {
+                drawCircle(
+                    color = color,
+                    radius = this.size.minDimension * 0.11f,
+                    center = Offset(this.size.width * 0.5f, this.size.height * 0.25f),
+                )
+            }
+        }
+    } else {
+        VectorGlyph(R.drawable.ic_magnet, color, size, label)
+    }
+}
 
 @Composable
 fun EyeToggleIcon(hidden: Boolean, color: Color, size: Dp = 18.dp, contentDescription: String? = null) =
@@ -137,7 +170,74 @@ fun FullscreenIcon(isFullscreen: Boolean, color: Color, size: Dp = 18.dp, conten
     )
 
 @Composable
+private fun PositionToolGlyph(
+    isLong: Boolean,
+    entryColor: Color,
+    size: Dp,
+    label: String,
+) {
+    val topColor = (if (isLong) DvColors.Bull else DvColors.Bear).copy(alpha = 0.36f)
+    val bottomColor = (if (isLong) DvColors.Bear else DvColors.Bull).copy(alpha = 0.36f)
+    val topEdge = if (isLong) DvColors.Bull else DvColors.Bear
+    val bottomEdge = if (isLong) DvColors.Bear else DvColors.Bull
+    Canvas(
+        modifier = Modifier
+            .size(size)
+            .semantics { contentDescription = label },
+    ) {
+        val w = this.size.width
+        val h = this.size.height
+        val left = w * (4f / 24f)
+        val right = w * (20f / 24f)
+        val top = h * (4f / 24f)
+        val bottom = h * (20f / 24f)
+        val entryY = h * (if (isLong) 13f / 24f else 11f / 24f)
+        val edgeStroke = (w * (1.25f / 24f)).coerceAtLeast(1f)
+        val entryStroke = (w * (1.9f / 24f)).coerceAtLeast(1.5f)
+
+        drawRect(
+            color = topColor,
+            topLeft = Offset(left, top),
+            size = Size(right - left, entryY - top),
+        )
+        drawRect(
+            color = bottomColor,
+            topLeft = Offset(left, entryY),
+            size = Size(right - left, bottom - entryY),
+        )
+        drawLine(
+            color = topEdge.copy(alpha = 0.72f),
+            start = Offset(left, top),
+            end = Offset(right, top),
+            strokeWidth = edgeStroke,
+        )
+        drawLine(
+            color = bottomEdge.copy(alpha = 0.72f),
+            start = Offset(left, bottom),
+            end = Offset(right, bottom),
+            strokeWidth = edgeStroke,
+        )
+        drawLine(
+            color = entryColor,
+            start = Offset(w * (3f / 24f), entryY),
+            end = Offset(w * (21f / 24f), entryY),
+            strokeWidth = entryStroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
 fun ToolGlyph(tool: DrawToolType, color: Color, size: Dp = 20.dp) {
+    if (tool == DrawToolType.LONG_POSITION || tool == DrawToolType.SHORT_POSITION) {
+        PositionToolGlyph(
+            isLong = tool == DrawToolType.LONG_POSITION,
+            entryColor = color,
+            size = size,
+            label = tool.label,
+        )
+        return
+    }
     val res = when (tool) {
         DrawToolType.NONE -> R.drawable.ic_tool_cursor
         DrawToolType.ERASER -> R.drawable.ic_tool_eraser
@@ -164,7 +264,7 @@ fun ToolGlyph(tool: DrawToolType, color: Color, size: Dp = 20.dp) {
     Icon(
         painter = painterResource(res),
         contentDescription = tool.label,
-        tint = if (tool == DrawToolType.LONG_POSITION || tool == DrawToolType.SHORT_POSITION) Color.Unspecified else color,
+        tint = color,
         modifier = Modifier.size(size),
     )
 }

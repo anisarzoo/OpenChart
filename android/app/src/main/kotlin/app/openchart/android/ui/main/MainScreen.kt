@@ -7,34 +7,36 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,22 +45,35 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import app.openchart.android.data.AlertNotifier
 import app.openchart.android.data.AppTab
 import app.openchart.android.data.ChartDrawing
@@ -73,6 +88,7 @@ import app.openchart.android.ui.chart.ChartCanvas
 import app.openchart.android.ui.chart.ChartSnapshotter
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.ChartNavIcon
+import app.openchart.android.ui.components.CloseIcon
 import app.openchart.android.ui.components.ExploreNavIcon
 import app.openchart.android.ui.components.EyeToggleIcon
 import app.openchart.android.ui.components.FullscreenIcon
@@ -108,6 +124,9 @@ import app.openchart.android.ui.theme.OpenChartTheme
 import app.openchart.android.ui.theme.DvColors
 
 private data class AlertDraft(val sourceSlug: String, val symbol: String, val currentPrice: Double?)
+
+private val TabularNumStyle = TextStyle(fontFeatureSettings = "tnum")
+private val AlertBannerInk = Color(0xFF0F131A)
 
 @Composable
 fun MainScreen(
@@ -193,8 +212,11 @@ fun MainScreen(
         }
     }
 
+    var lastAlertBannerText by remember { mutableStateOf("") }
     LaunchedEffect(state.activeAlertBanner) {
-        if (state.activeAlertBanner != null) {
+        val text = state.activeAlertBanner
+        if (text != null) {
+            lastAlertBannerText = text
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
@@ -228,7 +250,11 @@ fun MainScreen(
                     .safeDrawingPadding(),
                 containerColor = DvColors.BgCanvas,
                 bottomBar = {
-                    if (!hideBottomNav) {
+                    AnimatedVisibility(
+                        visible = !hideBottomNav,
+                        enter = expandVertically(animationSpec = tween(200), expandFrom = Alignment.Top) + fadeIn(tween(180)),
+                        exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(140)),
+                    ) {
                         DegenBottomNavBar(
                             activeTab = state.activeTab,
                             onSelectTab = viewModel::selectTab,
@@ -241,68 +267,100 @@ fun MainScreen(
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    if (!state.isOnline) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(DvColors.BgElevated)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Offline · Showing cached data",
-                                color = DvColors.OrangeFast,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                            )
-                            Text(
-                                text = "Retry",
-                                color = DvColors.TextPrimary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                    AnimatedVisibility(
+                        visible = !state.isOnline,
+                        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(200)) + fadeOut(tween(140)),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable {
-                                        viewModel.retry()
-                                        viewModel.refreshQuotes(silent = false)
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                                    .fillMaxWidth()
+                                    .background(DvColors.BgElevated)
+                                    .padding(start = 12.dp, end = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(DvColors.OrangeFast),
+                                    )
+                                    Text(
+                                        text = "Offline · Showing cached data",
+                                        color = DvColors.OrangeFast,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 56.dp, minHeight = 44.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            viewModel.retry()
+                                            viewModel.refreshQuotes(silent = false)
+                                        }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Retry",
+                                        color = DvColors.TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
                         }
-                        HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
                     }
-                    if (state.activeAlertBanner != null) {
+                    AnimatedVisibility(
+                        visible = state.activeAlertBanner != null,
+                        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(200)) + fadeOut(tween(140)),
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(DvColors.OrangeFast)
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(start = 12.dp, end = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = state.activeAlertBanner.orEmpty(),
-                                color = Color(0xFF0F131A),
+                                text = state.activeAlertBanner ?: lastAlertBannerText,
+                                color = AlertBannerInk,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                style = TabularNumStyle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                             )
-                            Text(
-                                text = "Dismiss",
-                                color = Color(0xFF0F131A),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .defaultMinSize(minWidth = 64.dp, minHeight = 44.dp)
+                                    .clip(RoundedCornerShape(6.dp))
                                     .clickable(onClick = viewModel::dismissAlertBanner)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Dismiss",
+                                    color = AlertBannerInk,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                     Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -761,6 +819,18 @@ private fun ChartTabView(
     val lastCandle = candles.lastOrNull()
     val prevCandle = if (candles.size >= 2) candles[candles.size - 2] else lastCandle
     val selectedDrawing = state.selectedDrawingId?.let { sid -> state.drawings.firstOrNull { it.id == sid } }
+    var lastSelectedDrawing by remember { mutableStateOf(selectedDrawing) }
+    if (selectedDrawing != null && state.activeTool == DrawToolType.NONE) {
+        lastSelectedDrawing = selectedDrawing
+    }
+    var lastReplayAnalysis by remember { mutableStateOf(rawAnalysis) }
+    if (state.replayActive && rawAnalysis != null) {
+        lastReplayAnalysis = rawAnalysis
+    }
+    var lastReplayBar by remember { mutableStateOf(state.replayEndIdx + 1) }
+    if (state.replayActive && state.replayEndIdx >= 0) {
+        lastReplayBar = state.replayEndIdx + 1
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // 1. Sleek Uncluttered TradingView-style Header (zero permanent consensus pill; dynamic dot ONLY when enabled!)
@@ -772,15 +842,16 @@ private fun ChartTabView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = if (hideChrome || isLandscape) 44.dp else 48.dp)
                     .background(DvColors.BgSurface)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(start = 12.dp, end = if (hideChrome || state.settings.showConsensusSignals) 4.dp else 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     TickerLogo(
                         sourceSlug = analysis?.meta?.sourceSlug ?: state.sourceSlug,
@@ -791,7 +862,9 @@ private fun ChartTabView(
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .clickable(onClick = onOpenSearch),
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenSearch)
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
                     ) {
                         Text(
                             text = analysis?.meta?.symbol ?: state.symbol,
@@ -809,7 +882,7 @@ private fun ChartTabView(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    // Tappable live market status dot (opens Market Status sheet like TradingView)
+                    // Tappable live market status dot anchored snugly beside ticker (44×44dp hit area)
                     val liveColor = when (state.liveMode) {
                         "streaming" -> DvColors.Bull
                         "polling" -> DvColors.OrangeFast
@@ -817,14 +890,15 @@ private fun ChartTabView(
                     }
                     Box(
                         modifier = Modifier
+                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onOpenMarketStatus)
-                            .padding(6.dp),
-                        contentAlignment = Alignment.Center,
+                            .padding(start = 2.dp),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.5.dp)
                                 .clip(CircleShape)
                                 .background(liveColor),
                         )
@@ -833,18 +907,23 @@ private fun ChartTabView(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (lastCandle != null && prevCandle != null) {
                         val up = lastCandle.close >= prevCandle.close
                         val col = if (up) bullCol else bearCol
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier.padding(end = if (hideChrome || state.settings.showConsensusSignals) 2.dp else 0.dp),
+                        ) {
                             Text(
                                 text = Formatters.formatPrice(lastCandle.close, analysis?.meta),
                                 color = col,
                                 fontSize = 14.sp,
                                 fontFamily = OpenChartMono,
                                 fontWeight = FontWeight.SemiBold,
+                                style = TabularNumStyle,
+                                maxLines = 1,
                             )
                             Text(
                                 text = Formatters.formatChangePct(prevCandle.close, lastCandle.close),
@@ -852,6 +931,8 @@ private fun ChartTabView(
                                 fontSize = 10.5.sp,
                                 fontFamily = OpenChartMono,
                                 fontWeight = FontWeight.Medium,
+                                style = TabularNumStyle,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -865,29 +946,37 @@ private fun ChartTabView(
                         }
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .background(dotCol.copy(alpha = 0.20f))
-                                .border(1.dp, dotCol.copy(alpha = 0.6f), CircleShape)
                                 .clickable(onClick = onOpenConsensus),
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(9.dp)
+                                    .size(22.dp)
                                     .clip(CircleShape)
-                                    .background(dotCol),
-                            )
+                                    .background(dotCol.copy(alpha = 0.20f))
+                                    .border(1.dp, dotCol.copy(alpha = 0.6f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(dotCol),
+                                )
+                            }
                         }
                     }
                     if (hideChrome) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onToggleFullscreen)
-                                .padding(5.dp),
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onToggleFullscreen),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            FullscreenIcon(isFullscreen = true, color = DvColors.TextPrimary, size = 17.dp)
+                            FullscreenIcon(isFullscreen = true, color = DvColors.TextPrimary, size = 18.dp)
                         }
                     }
                 }
@@ -904,84 +993,110 @@ private fun ChartTabView(
                 color = DvColors.TextSecondary,
                 trackColor = DvColors.BgSurface,
             )
-        } else if (state.error != null && analysis != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DvColors.BgElevated)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Showing cached data · ${state.error}",
-                    color = DvColors.OrangeFast,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                )
-                Text(
-                    text = "Retry",
-                    color = DvColors.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+        }
+        AnimatedVisibility(
+            visible = !state.loading && state.error != null && analysis != null,
+            enter = expandVertically(tween(200)) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable(onClick = onRetry)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                        .fillMaxWidth()
+                        .background(DvColors.BgElevated)
+                        .padding(start = 12.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Showing cached data · ${state.error.orEmpty()}",
+                        color = DvColors.OrangeFast,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 52.dp, minHeight = 44.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onRetry)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Retry",
+                            color = DvColors.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
             }
-            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
         }
 
         // Active Drawing Tool Mode Banner
-        if (state.activeTool != DrawToolType.NONE) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DvColors.BgElevated)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val hint = when {
-                    state.activeTool == DrawToolType.ERASER -> "Eraser: tap a drawing to delete"
-                    state.activeTool.isFreehand -> "${state.activeTool.label}: drag on chart to draw"
-                    state.activeTool.requiredPoints == 1 -> "${state.activeTool.label}: drag cursor to position"
-                    state.pendingPoints.isEmpty() -> "${state.activeTool.label}: tap point 1 or drag line"
-                    state.activeTool.requiredPoints == 3 && state.pendingPoints.size == 2 -> "${state.activeTool.label}: tap or drag 3rd point"
-                    else -> "${state.activeTool.label}: tap or drag end point"
-                }
+        AnimatedVisibility(
+            visible = state.activeTool != DrawToolType.NONE,
+            enter = expandVertically(tween(180)) + fadeIn(tween(140)),
+            exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DvColors.BgElevated)
+                        .padding(start = 12.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val hint = when {
+                        state.activeTool == DrawToolType.ERASER -> "Eraser: tap a drawing to delete"
+                        state.activeTool.isFreehand -> "${state.activeTool.label}: drag on chart to draw"
+                        state.activeTool.requiredPoints == 1 -> "${state.activeTool.label}: drag cursor to position"
+                        state.pendingPoints.isEmpty() -> "${state.activeTool.label}: tap point 1 or drag line"
+                        state.activeTool.requiredPoints == 3 && state.pendingPoints.size == 2 -> "${state.activeTool.label}: tap or drag 3rd point"
+                        else -> "${state.activeTool.label}: tap or drag end point"
+                    }
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(Color(state.activeDrawColor)),
+                        )
+                        Text(
+                            text = hint,
+                            color = DvColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(Color(state.activeDrawColor)),
-                    )
-                    Text(
-                        text = hint,
-                        color = DvColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                            .defaultMinSize(minWidth = 56.dp, minHeight = 44.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onCancelDrawing)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (state.drawingPrefs.keepDrawing) "Done" else "Cancel",
+                            color = if (state.drawingPrefs.keepDrawing) DvColors.TextPrimary else DvColors.Bear,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
-                Text(
-                    text = if (state.drawingPrefs.keepDrawing) "Done" else "Cancel",
-                    color = if (state.drawingPrefs.keepDrawing) DvColors.TextPrimary else DvColors.Bear,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .clickable(onClick = onCancelDrawing)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
             }
-            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
         }
 
         // 2. Full-Height Chart Area (Single or Symmetric Synced 2-Pane Split View)
@@ -1068,81 +1183,47 @@ private fun ChartTabView(
                                 compact = state.splitViewEnabled,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        if (state.replayActive && rawAnalysis != null) {
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 34.dp)
-                                    .shadow(6.dp, RoundedCornerShape(9.dp))
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(DvColors.BgSurface.copy(alpha = 0.96f))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        // Stack floating overlays cleanly so Replay bar & Selected Drawing bar never overlap
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(start = 12.dp, end = 12.dp, bottom = 36.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AnimatedVisibility(
+                                visible = selectedDrawing != null && state.activeTool == DrawToolType.NONE,
+                                enter = fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 2 },
+                                exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 2 },
                             ) {
-                                Text(
-                                    text = "Replay ${state.replayEndIdx + 1}/${rawAnalysis.candles.size}",
-                                    color = DvColors.TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontFamily = OpenChartMono,
-                                )
-                                Text(
-                                    text = "‹",
-                                    color = DvColors.TextPrimary,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(-1) }.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                                Text(
-                                    text = if (state.replayPlaying) "Pause" else "Play",
-                                    color = DvColors.BgCanvas,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(DvColors.TextPrimary)
-                                        .clickable(onClick = onToggleReplayPlay)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                                Text(
-                                    text = "›",
-                                    color = DvColors.TextPrimary,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onStepReplay(1) }.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                                val speedLbl = when (state.replaySpeedMs) {
-                                    350L -> "2×"
-                                    160L -> "4×"
-                                    else -> "1×"
+                                lastSelectedDrawing?.let { sel ->
+                                    SelectedDrawingFloatingBar(
+                                        drawing = sel,
+                                        onUpdate = onUpdateDrawing,
+                                        onToggleLock = { onToggleDrawingLock(sel.id) },
+                                        onDelete = { onDeleteDrawing(sel.id) },
+                                        onOpenProperties = { onOpenDrawingProperties(sel.id) },
+                                    )
                                 }
-                                Text(
-                                    text = speedLbl,
-                                    color = DvColors.TextSecondary,
-                                    fontSize = 11.5.sp,
-                                    fontFamily = OpenChartMono,
-                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(DvColors.BgElevated).clickable(onClick = onCycleReplaySpeed).padding(horizontal = 7.dp, vertical = 3.dp),
-                                )
-                                Text(
-                                    text = "Exit",
-                                    color = DvColors.Bear,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable(onClick = onExitReplay).padding(horizontal = 5.dp, vertical = 3.dp),
-                                )
                             }
-                        }
-                        if (selectedDrawing != null && state.activeTool == DrawToolType.NONE) {
-                            SelectedDrawingFloatingBar(
-                                drawing = selectedDrawing,
-                                onUpdate = onUpdateDrawing,
-                                onToggleLock = { onToggleDrawingLock(selectedDrawing.id) },
-                                onDelete = { onDeleteDrawing(selectedDrawing.id) },
-                                onOpenProperties = { onOpenDrawingProperties(selectedDrawing.id) },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 34.dp, end = 64.dp),
-                            )
+                            AnimatedVisibility(
+                                visible = state.replayActive && rawAnalysis != null,
+                                enter = fadeIn(tween(160)) + slideInVertically(tween(190)) { it / 2 },
+                                exit = fadeOut(tween(120)) + slideOutVertically(tween(160)) { it / 2 },
+                            ) {
+                                lastReplayAnalysis?.let { full ->
+                                    ReplayFloatingBar(
+                                        currentBar = if (state.replayActive) state.replayEndIdx + 1 else lastReplayBar,
+                                        totalBars = full.candles.size,
+                                        isPlaying = state.replayPlaying,
+                                        speedMs = state.replaySpeedMs,
+                                        onStep = onStepReplay,
+                                        onTogglePlay = onToggleReplayPlay,
+                                        onCycleSpeed = onCycleReplaySpeed,
+                                        onExit = onExitReplay,
+                                    )
+                                }
+                            }
                         }
                     }
                     state.loading -> {
@@ -1182,18 +1263,22 @@ private fun ChartTabView(
                                 color = DvColors.TextSecondary,
                                 fontSize = 12.sp,
                             )
-                            Text(
-                                text = "Retry",
-                                color = DvColors.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .defaultMinSize(minWidth = 88.dp, minHeight = 44.dp)
+                                    .clip(RoundedCornerShape(7.dp))
                                     .background(DvColors.BgElevated)
-                                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(6.dp))
                                     .clickable(onClick = onRetry)
-                                    .padding(horizontal = 16.dp, vertical = 7.dp),
-                            )
+                                    .padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
@@ -1289,17 +1374,22 @@ private fun ChartTabView(
                                     color = DvColors.TextSecondary,
                                     fontSize = 11.5.sp,
                                 )
-                                Text(
-                                    text = "Retry",
-                                    color = DvColors.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .defaultMinSize(minWidth = 76.dp, minHeight = 44.dp)
+                                        .clip(RoundedCornerShape(7.dp))
                                         .background(DvColors.BgElevated)
                                         .clickable(onClick = onRetrySecondary)
-                                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                                )
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Retry",
+                                        color = DvColors.TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1328,59 +1418,64 @@ private fun ChartTabView(
         // 3. Morphing TradingView-style Bottom Chart Bar (Browse Mode vs Drawing/Selection Mode)
         HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
         val inDrawingOrSelectMode = state.activeTool != DrawToolType.NONE || selectedDrawing != null
-        if (inDrawingOrSelectMode) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DvColors.BgSurface)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                // Active tool button or Exit Selection
+        AnimatedContent(
+            targetState = inDrawingOrSelectMode,
+            transitionSpec = {
+                fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+            },
+            label = "chartBottomBarMode",
+        ) { drawingMode ->
+            if (drawingMode) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .background(DvColors.BgSurface)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     val toolForGlyph = if (state.activeTool != DrawToolType.NONE) state.activeTool else (selectedDrawing?.tool ?: DrawToolType.TREND_LINE)
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
+                            .defaultMinSize(minHeight = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(DvColors.BgElevated)
-                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(7.dp))
                             .clickable(onClick = onOpenTools)
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         ToolGlyph(toolForGlyph, Color(state.activeDrawColor), 17.dp)
-                        Text("Tools", color = DvColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Tools", color = DvColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     }
-                    Text(
-                        text = "Done",
-                        color = DvColors.TextSecondary,
-                        fontSize = 11.5.sp,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 onCancelDrawing()
                                 onSelectDrawing(null)
                             }
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                    )
-                }
-
-                // Quick toggles: Magnet, Keep Drawing, Hide All, Object Tree, Undo, Redo
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Done",
+                            color = DvColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (state.drawingPrefs.magnetMode != MagnetMode.OFF) DvColors.BgHover else Color.Transparent)
-                            .clickable(onClick = onCycleMagnet)
-                            .padding(6.dp),
+                            .clickable(onClick = onCycleMagnet),
+                        contentAlignment = Alignment.Center,
                     ) {
                         MagnetIcon(
                             mode = state.drawingPrefs.magnetMode,
@@ -1388,28 +1483,32 @@ private fun ChartTabView(
                             size = 18.dp,
                         )
                     }
-                    Text(
-                        text = "Keep",
-                        color = if (state.drawingPrefs.keepDrawing) DvColors.Bull else DvColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = if (state.drawingPrefs.keepDrawing) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (state.drawingPrefs.keepDrawing) DvColors.BullSoft else DvColors.BgElevated)
-                            .border(
-                                1.dp,
-                                if (state.drawingPrefs.keepDrawing) DvColors.BullMid else DvColors.Hairline,
-                                RoundedCornerShape(6.dp),
-                            )
-                            .clickable(onClick = onToggleKeepDrawing)
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                    )
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onToggleKeepDrawing),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Keep",
+                            color = if (state.drawingPrefs.keepDrawing) DvColors.Bull else DvColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (state.drawingPrefs.keepDrawing) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (state.drawingPrefs.keepDrawing) DvColors.BullSoft else DvColors.BgElevated)
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (state.drawingPrefs.hideAllDrawings) DvColors.BgHover else Color.Transparent)
-                            .clickable(onClick = onToggleHideAll)
-                            .padding(6.dp),
+                            .clickable(onClick = onToggleHideAll),
+                        contentAlignment = Alignment.Center,
                     ) {
                         EyeToggleIcon(
                             hidden = state.drawingPrefs.hideAllDrawings,
@@ -1419,42 +1518,41 @@ private fun ChartTabView(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenObjectTree)
-                            .padding(6.dp),
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenObjectTree),
+                        contentAlignment = Alignment.Center,
                     ) {
                         LayersObjectTreeIcon(DvColors.TextPrimary, 18.dp)
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = state.canUndoDrawing, onClick = onUndoDrawing)
-                            .padding(5.dp),
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = state.canUndoDrawing, onClick = onUndoDrawing),
+                        contentAlignment = Alignment.Center,
                     ) {
                         UndoIcon(if (state.canUndoDrawing) DvColors.TextPrimary else DvColors.TextMuted, 17.dp)
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = state.canRedoDrawing, onClick = onRedoDrawing)
-                            .padding(5.dp),
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = state.canRedoDrawing, onClick = onRedoDrawing),
+                        contentAlignment = Alignment.Center,
                     ) {
                         RedoIcon(if (state.canRedoDrawing) DvColors.TextPrimary else DvColors.TextMuted, 17.dp)
                     }
                 }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DvColors.BgSurface)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            } else {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .background(DvColors.BgSurface)
+                        .padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (state.splitViewEnabled) {
                         val focusedTf = if (state.activeSplitPane == 2) state.secondaryTimeframe else state.timeframe
@@ -1462,107 +1560,123 @@ private fun ChartTabView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(DvColors.BgElevated)
+                                .defaultMinSize(minHeight = 44.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     if (state.activeSplitPane == 2) onOpenSecondaryTimeframe() else onOpenTimeframe()
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 4.dp),
                         ) {
-                            Text(
-                                text = "P${state.activeSplitPane}",
-                                color = DvColors.TextSecondary,
-                                fontSize = 10.5.sp,
-                                fontFamily = OpenChartMono,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = focusedTf,
-                                color = DvColors.TextPrimary,
-                                fontSize = 12.sp,
-                                fontFamily = OpenChartMono,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(DvColors.BgElevated)
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = "P${state.activeSplitPane}",
+                                    color = DvColors.TextSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontFamily = OpenChartMono,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = TabularNumStyle,
+                                )
+                                Text(
+                                    text = focusedTf,
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontFamily = OpenChartMono,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = TabularNumStyle,
+                                )
+                            }
                         }
                     } else {
-                        Text(
-                            text = state.symbol,
-                            color = DvColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        // Single-chart browse mode: keep only thumb-reachable timeframe chip (no redundant ticker spam)
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onOpenSearch)
-                                .padding(horizontal = 6.dp, vertical = 5.dp),
-                        )
-                        Text(
-                            text = state.timeframe,
-                            color = DvColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onOpenTimeframe)
-                                .padding(horizontal = 6.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenTools)
-                            .padding(6.dp),
-                    ) {
-                        PencilToolIcon(color = DvColors.TextPrimary, size = 18.dp)
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenIndicators)
-                            .padding(6.dp),
-                    ) {
-                        IndicatorsIcon(color = DvColors.TextPrimary, size = 19.dp)
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = state.timeframe,
+                                color = DvColors.TextPrimary,
+                                fontSize = 12.5.sp,
+                                fontFamily = OpenChartMono,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TabularNumStyle,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(DvColors.BgElevated)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenChartSettings)
-                            .padding(6.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        MoreHorizIcon(color = DvColors.TextPrimary, size = 18.dp)
-                    }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenTools),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PencilToolIcon(color = DvColors.TextPrimary, size = 18.dp)
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = state.canUndoDrawing, onClick = onUndoDrawing)
-                            .padding(5.dp),
-                    ) {
-                        UndoIcon(
-                            color = if (state.canUndoDrawing) DvColors.TextPrimary else DvColors.TextMuted,
-                            size = 17.dp,
-                        )
-                    }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenIndicators),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IndicatorsIcon(color = DvColors.TextPrimary, size = 19.dp)
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = state.canRedoDrawing, onClick = onRedoDrawing)
-                            .padding(5.dp),
-                    ) {
-                        RedoIcon(
-                            color = if (state.canRedoDrawing) DvColors.TextPrimary else DvColors.TextMuted,
-                            size = 17.dp,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenChartSettings),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MoreHorizIcon(color = DvColors.TextPrimary, size = 18.dp)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = state.canUndoDrawing, onClick = onUndoDrawing),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            UndoIcon(
+                                color = if (state.canUndoDrawing) DvColors.TextPrimary else DvColors.TextMuted,
+                                size = 17.dp,
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = state.canRedoDrawing, onClick = onRedoDrawing),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            RedoIcon(
+                                color = if (state.canRedoDrawing) DvColors.TextPrimary else DvColors.TextMuted,
+                                size = 17.dp,
+                            )
+                        }
                     }
                 }
             }
@@ -1591,69 +1705,96 @@ private fun SplitPaneHeader(
     onTimeframeClick: () -> Unit,
     onCloseClick: () -> Unit,
 ) {
+    val focusLineColor by animateColorAsState(
+        targetValue = if (isFocused) DvColors.TextPrimary else DvColors.Hairline,
+        animationSpec = tween(160),
+        label = "splitPaneFocusLine",
+    )
+    val symbolColor by animateColorAsState(
+        targetValue = if (isFocused) DvColors.TextPrimary else DvColors.TextSecondary,
+        animationSpec = tween(160),
+        label = "splitPaneSymbolColor",
+    )
+
     Column(modifier = Modifier.fillMaxWidth().background(DvColors.BgSurface)) {
-        // Subtle top hairline indicates which pane currently holds focus (flat monochrome, zero blue)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isFocused) 1.5.dp else 1.dp)
-                .background(if (isFocused) DvColors.TextPrimary.copy(alpha = 0.72f) else DvColors.Hairline),
-        )
+        // Reserve fixed 2dp top strip so focused/unfocused headers never shift vertically
+        Box(modifier = Modifier.fillMaxWidth().height(2.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isFocused) 2.dp else 1.dp)
+                    .align(Alignment.TopCenter)
+                    .background(focusLineColor),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .heightIn(min = 44.dp)
                 .clickable(onClick = onHeaderTap)
-                .padding(horizontal = 8.dp),
+                .padding(start = 8.dp, end = if (showClose || consensusDotColor != null) 2.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 TickerLogo(
                     sourceSlug = sourceSlug,
                     symbol = symbol,
-                    size = 16.dp,
+                    size = 18.dp,
                     modifier = Modifier.clickable(onClick = onSymbolClick),
                 )
                 Text(
                     text = symbol,
-                    color = if (isFocused) DvColors.TextPrimary else DvColors.TextSecondary,
-                    fontSize = 11.5.sp,
+                    color = symbolColor,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        .weight(1f, fill = false)
+                        .defaultMinSize(minHeight = 36.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .clickable(onClick = onSymbolClick)
-                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                        .padding(horizontal = 3.dp, vertical = 8.dp),
                 )
-                Text(
-                    text = timeframe,
-                    color = DvColors.TextPrimary,
-                    fontSize = 10.sp,
-                    fontFamily = OpenChartMono,
-                    fontWeight = FontWeight.Medium,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(DvColors.BgElevated)
+                        .defaultMinSize(minWidth = 36.dp, minHeight = 40.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onTimeframeClick)
-                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
-                )
+                        .padding(horizontal = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = timeframe,
+                        color = DvColors.TextPrimary,
+                        fontSize = 10.sp,
+                        fontFamily = OpenChartMono,
+                        fontWeight = FontWeight.Medium,
+                        style = TabularNumStyle,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(DvColors.BgElevated)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
                 if (liveStatusColor != null) {
                     Box(
                         modifier = Modifier
+                            .defaultMinSize(minWidth = 36.dp, minHeight = 40.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onStatusClick)
-                            .padding(3.dp),
-                        contentAlignment = Alignment.Center,
+                            .padding(start = 2.dp),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(6.5.dp)
                                 .clip(CircleShape)
                                 .background(liveStatusColor),
                         )
@@ -1662,61 +1803,193 @@ private fun SplitPaneHeader(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (priceText != null) {
                     val priceCol = if (isUp) bullCol else bearCol
-                    Text(
-                        text = priceText,
-                        color = priceCol,
-                        fontSize = 11.sp,
-                        fontFamily = OpenChartMono,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    if (changePctText != null) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    ) {
                         Text(
-                            text = changePctText,
+                            text = priceText,
                             color = priceCol,
-                            fontSize = 9.5.sp,
+                            fontSize = 11.sp,
                             fontFamily = OpenChartMono,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TabularNumStyle,
                             maxLines = 1,
                         )
+                        if (changePctText != null) {
+                            Text(
+                                text = changePctText,
+                                color = priceCol,
+                                fontSize = 9.5.sp,
+                                fontFamily = OpenChartMono,
+                                style = TabularNumStyle,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 if (consensusDotColor != null) {
                     Box(
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(consensusDotColor.copy(alpha = 0.22f))
-                            .border(1.dp, consensusDotColor.copy(alpha = 0.6f), CircleShape)
                             .clickable(onClick = onConsensusClick),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.5.dp)
+                                .size(16.dp)
                                 .clip(CircleShape)
-                                .background(consensusDotColor),
-                        )
+                                .background(consensusDotColor.copy(alpha = 0.22f))
+                                .border(1.dp, consensusDotColor.copy(alpha = 0.6f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.5.dp)
+                                    .clip(CircleShape)
+                                    .background(consensusDotColor),
+                            )
+                        }
                     }
                 }
                 if (showClose) {
-                    Text(
-                        text = "×",
-                        color = DvColors.TextSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable(onClick = onCloseClick)
-                            .padding(horizontal = 4.dp),
-                    )
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onCloseClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CloseIcon(color = DvColors.TextSecondary, size = 15.dp, contentDescription = "Close split view")
+                    }
                 }
             }
         }
         HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+    }
+}
+
+@Composable
+private fun ReplayFloatingBar(
+    currentBar: Int,
+    totalBars: Int,
+    isPlaying: Boolean,
+    speedMs: Long,
+    onStep: (Int) -> Unit,
+    onTogglePlay: () -> Unit,
+    onCycleSpeed: () -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val speedLbl = when (speedMs) {
+        350L -> "2×"
+        160L -> "4×"
+        else -> "1×"
+    }
+    Row(
+        modifier = modifier
+            .shadow(6.dp, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(DvColors.BgSurface.copy(alpha = 0.96f))
+            .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "$currentBar/$totalBars",
+            color = DvColors.TextSecondary,
+            fontSize = 11.sp,
+            fontFamily = OpenChartMono,
+            style = TabularNumStyle,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 6.dp, end = 2.dp),
+        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .clickable { onStep(-1) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "‹",
+                color = DvColors.TextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 56.dp, minHeight = 36.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(DvColors.TextPrimary)
+                .clickable(onClick = onTogglePlay)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (isPlaying) "Pause" else "Play",
+                color = DvColors.BgCanvas,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .clickable { onStep(1) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "›",
+                color = DvColors.TextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 40.dp, minHeight = 36.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(DvColors.BgElevated)
+                .clickable(onClick = onCycleSpeed)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = speedLbl,
+                color = DvColors.TextSecondary,
+                fontSize = 11.5.sp,
+                fontFamily = OpenChartMono,
+                style = TabularNumStyle,
+                maxLines = 1,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .clickable(onClick = onExit)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Exit",
+                color = DvColors.Bear,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1736,62 +2009,79 @@ private fun SelectedDrawingFloatingBar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (expandColors) {
+        AnimatedVisibility(
+            visible = expandColors,
+            enter = fadeIn(tween(140)) + expandVertically(tween(160)),
+            exit = fadeOut(tween(110)) + shrinkVertically(tween(140)),
+        ) {
             Row(
                 modifier = Modifier
-                    .shadow(6.dp, RoundedCornerShape(8.dp))
-                    .clip(RoundedCornerShape(8.dp))
+                    .shadow(6.dp, RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(DvColors.BgSurface.copy(alpha = 0.96f))
-                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .border(1.dp, DvColors.Hairline, RoundedCornerShape(9.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 DRAW_COLOR_PALETTE.forEach { argb ->
                     val sel = drawing.colorArgb == argb
                     Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(if (sel) 2.dp else 1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, CircleShape)
                             .clickable {
                                 onUpdate(drawing.copy(colorArgb = argb))
                                 expandColors = false
                             },
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(if (sel) 2.dp else 1.dp, if (sel) DvColors.TextPrimary else DvColors.Hairline, CircleShape),
+                        )
+                    }
                 }
             }
         }
 
         Row(
             modifier = Modifier
-                .shadow(6.dp, RoundedCornerShape(9.dp))
-                .clip(RoundedCornerShape(9.dp))
+                .shadow(6.dp, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(DvColors.BgSurface.copy(alpha = 0.96f))
-                .border(1.dp, DvColors.Hairline, RoundedCornerShape(9.dp))
-                .padding(horizontal = 8.dp, vertical = 5.dp),
+                .border(1.dp, DvColors.Hairline, RoundedCornerShape(10.dp))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // Color swatch
             Box(
                 modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(Color(drawing.colorArgb))
-                    .border(1.5.dp, DvColors.TextPrimary, CircleShape)
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .clickable { expandColors = !expandColors },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(drawing.colorArgb))
+                        .border(1.5.dp, DvColors.TextPrimary, CircleShape),
+                )
+            }
 
             // Cycle thickness
-            Text(
-                text = "${drawing.lineWidthDp.toInt()}px",
-                color = DvColors.TextPrimary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(DvColors.BgElevated)
+                    .defaultMinSize(minWidth = 42.dp, minHeight = 40.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .clickable {
                         val nextW = when (drawing.lineWidthDp.toInt()) {
                             1 -> 2f
@@ -1801,21 +2091,28 @@ private fun SelectedDrawingFloatingBar(
                         }
                         onUpdate(drawing.copy(lineWidthDp = nextW))
                     }
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-            )
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "${drawing.lineWidthDp.toInt()}px",
+                    color = DvColors.TextPrimary,
+                    fontSize = 11.5.sp,
+                    fontFamily = OpenChartMono,
+                    fontWeight = FontWeight.Medium,
+                    style = TabularNumStyle,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(DvColors.BgElevated)
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                )
+            }
 
             // Cycle line pattern
-            Text(
-                text = when (drawing.linePattern) {
-                    LinePattern.SOLID -> "━━"
-                    LinePattern.DASHED -> "╌╌"
-                    LinePattern.DOTTED -> "···"
-                },
-                color = DvColors.TextPrimary,
-                fontSize = 12.sp,
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(DvColors.BgElevated)
+                    .defaultMinSize(minWidth = 42.dp, minHeight = 40.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .clickable {
                         val nextPat = when (drawing.linePattern) {
                             LinePattern.SOLID -> LinePattern.DASHED
@@ -1824,27 +2121,53 @@ private fun SelectedDrawingFloatingBar(
                         }
                         onUpdate(drawing.copy(linePattern = nextPat))
                     }
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-            )
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when (drawing.linePattern) {
+                        LinePattern.SOLID -> "━━"
+                        LinePattern.DASHED -> "╌╌"
+                        LinePattern.DOTTED -> "···"
+                    },
+                    color = DvColors.TextPrimary,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(DvColors.BgElevated)
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                )
+            }
 
-            Box(modifier = Modifier.clickable(onClick = onToggleLock).padding(3.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .clickable(onClick = onToggleLock),
+                contentAlignment = Alignment.Center,
+            ) {
                 LockIcon(drawing.locked, if (drawing.locked) DvColors.GoldPattern else DvColors.TextPrimary, 16.dp)
             }
 
-            Box(modifier = Modifier.clickable(onClick = onDelete).padding(3.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center,
+            ) {
                 TrashIcon(DvColors.Bear, 16.dp)
             }
 
-            Text(
-                text = "···",
-                color = DvColors.TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .clickable(onClick = onOpenProperties)
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-            )
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .clickable(onClick = onOpenProperties),
+                contentAlignment = Alignment.Center,
+            ) {
+                MoreHorizIcon(color = DvColors.TextPrimary, size = 16.dp, contentDescription = "Drawing properties")
+            }
         }
     }
 }
@@ -1859,33 +2182,58 @@ private fun DegenBottomNavBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
+                .heightIn(min = 60.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppTab.entries.forEach { tab ->
                 val selected = tab == activeTab
-                val tint = if (selected) DvColors.TextPrimary else DvColors.TextMuted
-                Column(
+                val tint by animateColorAsState(
+                    targetValue = if (selected) DvColors.TextPrimary else DvColors.TextMuted,
+                    animationSpec = tween(180),
+                    label = "navTint_${tab.name}",
+                )
+                val indicatorColor by animateColorAsState(
+                    targetValue = if (selected) DvColors.TextPrimary else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "navIndicator_${tab.name}",
+                )
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { onSelectTab(tab) }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                        .heightIn(min = 60.dp)
+                        .clickable(role = Role.Tab) { onSelectTab(tab) },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    when (tab) {
-                        AppTab.WATCHLIST -> WatchlistNavIcon(color = tint, size = 20.dp)
-                        AppTab.CHART -> ChartNavIcon(color = tint, size = 20.dp)
-                        AppTab.EXPLORE -> ExploreNavIcon(color = tint, size = 20.dp)
-                        AppTab.PROFILE -> ProfileNavIcon(color = tint, size = 20.dp)
-                    }
-                    Text(
-                        text = tab.label,
-                        color = tint,
-                        fontSize = 10.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    // Crisp flat monochrome top indicator line (zero blue, no flicker)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .width(24.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
+                            .background(indicatorColor),
                     )
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        when (tab) {
+                            AppTab.WATCHLIST -> WatchlistNavIcon(color = tint, size = 20.dp)
+                            AppTab.CHART -> ChartNavIcon(color = tint, size = 20.dp)
+                            AppTab.EXPLORE -> ExploreNavIcon(color = tint, size = 20.dp)
+                            AppTab.PROFILE -> ProfileNavIcon(color = tint, size = 20.dp)
+                        }
+                        Text(
+                            text = tab.label,
+                            color = tint,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

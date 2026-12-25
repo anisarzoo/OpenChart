@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +40,12 @@ import app.openchart.android.ui.components.SheetHeader
 import app.openchart.android.ui.components.SheetSectionLabel
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
+import kotlin.math.roundToInt
+
+private val IndicatorTabularMono = TextStyle(
+    fontFamily = OpenChartMono,
+    fontFeatureSettings = "tnum",
+)
 
 @Composable
 fun IndicatorsSheet(
@@ -110,10 +119,10 @@ fun IndicatorsSheet(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 38.dp)
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(if (sel) DvColors.BgHover else Color.Transparent)
-                                        .clickable { draftParams = draftParams.copy(obUseBody = useBody) }
-                                        .padding(vertical = 6.dp),
+                                        .clickable { draftParams = draftParams.copy(obUseBody = useBody) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
@@ -219,12 +228,12 @@ fun IndicatorsSheet(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (sel) DvColors.BgSurface else Color.Transparent)
                                     .clickable {
                                         if (!sel) onApplyParams(p.copy(consensusMode = key))
-                                    }
-                                    .padding(vertical = 6.dp),
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -239,11 +248,11 @@ fun IndicatorsSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 44.dp)
                             .clickable {
                                 onDismiss()
                                 onOpenConsensus()
-                            }
-                            .padding(vertical = 8.dp),
+                            },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -318,8 +327,9 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 52.dp)
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 12.dp),
+            .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -327,13 +337,14 @@ private fun ToggleRow(
             Text(text = title, color = DvColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
             Text(text = subtitle, color = DvColors.TextSecondary, fontSize = 11.sp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (onGearClick != null) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onGearClick)
-                        .padding(6.dp),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onGearClick),
+                    contentAlignment = Alignment.Center,
                 ) {
                     SettingsGearIcon(color = DvColors.TextSecondary, size = 16.dp)
                 }
@@ -362,21 +373,22 @@ private fun ParamEditorPanel(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(7.dp))
                     .background(DvColors.BgSurface)
                     .clickable(onClick = onReset)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text = "Reset", color = DvColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(text = "Reset", color = DvColors.TextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(7.dp))
                     .background(DvColors.TextPrimary)
-                    .clickable(onClick = onApply)
-                    .padding(vertical = 8.dp),
+                    .clickable(onClick = onApply),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("Apply", color = DvColors.BgCanvas, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -389,28 +401,34 @@ private fun ParamEditorPanel(
 private fun IntStepper(label: String, value: Int, minVal: Int, maxVal: Int, onChange: (Int) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(text = label, color = DvColors.TextSecondary, fontSize = 12.5.sp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "−",
-                color = DvColors.TextPrimary,
-                fontSize = 15.sp,
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .sizeIn(minWidth = 44.dp, minHeight = 40.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(DvColors.BgSurface)
-                    .clickable { if (value > minVal) onChange(value - 1) }
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-            )
-            Text(text = value.toString(), color = DvColors.TextPrimary, fontSize = 12.5.sp, fontFamily = OpenChartMono, fontWeight = FontWeight.SemiBold)
+                    .clickable { if (value > minVal) onChange(value - 1) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "−", color = if (value > minVal) DvColors.TextPrimary else DvColors.TextMuted, fontSize = 16.sp)
+            }
             Text(
-                text = "+",
+                text = value.toString(),
                 color = DvColors.TextPrimary,
-                fontSize = 15.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(DvColors.BgSurface)
-                    .clickable { if (value < maxVal) onChange(value + 1) }
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                style = IndicatorTabularMono.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.sizeIn(minWidth = 34.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 44.dp, minHeight = 40.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(DvColors.BgSurface)
+                    .clickable { if (value < maxVal) onChange(value + 1) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "+", color = if (value < maxVal) DvColors.TextPrimary else DvColors.TextMuted, fontSize = 16.sp)
+            }
         }
     }
 }
@@ -419,28 +437,40 @@ private fun IntStepper(label: String, value: Int, minVal: Int, maxVal: Int, onCh
 private fun DoubleStepper(label: String, value: Double, minVal: Double, maxVal: Double, step: Double, onChange: (Double) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(text = label, color = DvColors.TextSecondary, fontSize = 12.5.sp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "−",
-                color = DvColors.TextPrimary,
-                fontSize = 15.sp,
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .sizeIn(minWidth = 44.dp, minHeight = 40.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(DvColors.BgSurface)
-                    .clickable { if (value - step >= minVal) onChange(((value - step) * 10).toInt() / 10.0) }
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-            )
-            Text(text = String.format(java.util.Locale.US, "%.1f", value), color = DvColors.TextPrimary, fontSize = 12.5.sp, fontFamily = OpenChartMono, fontWeight = FontWeight.SemiBold)
+                    .clickable {
+                        val next = ((value - step) * 10.0).roundToInt() / 10.0
+                        if (next >= minVal) onChange(next)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "−", color = if (value > minVal + 1e-6) DvColors.TextPrimary else DvColors.TextMuted, fontSize = 16.sp)
+            }
             Text(
-                text = "+",
+                text = String.format(java.util.Locale.US, "%.1f", value),
                 color = DvColors.TextPrimary,
-                fontSize = 15.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(DvColors.BgSurface)
-                    .clickable { if (value + step <= maxVal) onChange(((value + step) * 10).toInt() / 10.0) }
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                style = IndicatorTabularMono.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.sizeIn(minWidth = 34.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 44.dp, minHeight = 40.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(DvColors.BgSurface)
+                    .clickable {
+                        val next = ((value + step) * 10.0).roundToInt() / 10.0
+                        if (next <= maxVal) onChange(next)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "+", color = if (value < maxVal - 1e-6) DvColors.TextPrimary else DvColors.TextMuted, fontSize = 16.sp)
+            }
         }
     }
 }

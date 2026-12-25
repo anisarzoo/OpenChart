@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.openchart.android.ui.theme.DvColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,13 +38,15 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
+// Zero-blue neutral & warm badge palette (all >= 5.9:1 contrast vs white monogram).
 private val BADGE_COLORS = listOf(
-    Color(0xFF2D6A4F),
-    Color(0xFF7B2CBF),
-    Color(0xFF9E2A2B),
-    Color(0xFF335C67),
-    Color(0xFF6B4C35),
-    Color(0xFF4A4E69),
+    Color(0xFF2D6A4F), // forest
+    Color(0xFF6B3A8A), // plum
+    Color(0xFF8F2D2D), // crimson
+    Color(0xFF5A6332), // olive
+    Color(0xFF6B4C35), // umber
+    Color(0xFF4E4D4B), // warm charcoal
+    Color(0xFF8A5A19), // deep ochre
 )
 
 private val QUOTE_SUFFIXES = listOf("USDT.P", "USDC.P", "USD.P", "PERP", "USDT", "USDC", "BUSD", "FDUSD", "USD", "EUR", "BTC")
@@ -136,7 +140,15 @@ internal object TickerLogoCache {
     }.getOrNull()
 
     private fun decodeBitmap(bytes: ByteArray): ImageBitmap? = runCatching {
-        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (maxDim / (sample * 2) >= 128) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inSampleSize = sample
+        }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
     }.getOrNull()
 }
@@ -161,14 +173,23 @@ fun TickerLogo(
     val cleanTicker = remember(symbol) {
         symbol.trimStart('^', '$', '.').ifBlank { symbol }
     }
-    val badgeColor = BADGE_COLORS[abs(cleanTicker.hashCode()) % BADGE_COLORS.size]
-    val monogram = cleanTicker.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
+    val badgeColor = remember(cleanTicker) {
+        BADGE_COLORS[abs(cleanTicker.hashCode()) % BADGE_COLORS.size]
+    }
+    val monogram = remember(cleanTicker) {
+        cleanTicker.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
+    }
 
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (bitmap != null) Color.Transparent else badgeColor),
+            .background(if (bitmap != null) DvColors.BgElevated else badgeColor)
+            .border(
+                width = 0.5.dp,
+                color = DvColors.Hairline.copy(alpha = if (bitmap != null) 0.9f else 0.35f),
+                shape = CircleShape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val img = bitmap

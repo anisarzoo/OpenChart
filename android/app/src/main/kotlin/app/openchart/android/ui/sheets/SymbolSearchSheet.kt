@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,6 +36,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +50,11 @@ import app.openchart.android.ui.components.StarIcon
 import app.openchart.android.ui.components.TickerLogo
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
+
+private val SearchTabularMono = TextStyle(
+    fontFamily = OpenChartMono,
+    fontFeatureSettings = "tnum",
+)
 
 private val SEARCH_FILTERS = listOf(
     "ALL" to "All",
@@ -85,20 +93,21 @@ fun SymbolSearchSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 280.dp)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 8.dp),
         ) {
             SheetHeader(title = title, actionLabel = "Done", onAction = onDismiss)
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(DvColors.BgElevated)
-                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                    .padding(start = 13.dp, end = if (query.isNotEmpty()) 0.dp else 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
@@ -129,78 +138,101 @@ fun SymbolSearchSheet(
                 if (query.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .clickable { onQueryChange("") }
-                            .padding(3.dp),
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
                     ) {
                         CloseIcon(color = DvColors.TextSecondary, size = 14.dp)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 SEARCH_FILTERS.forEach { (key, label) ->
                     val selected = activeFilter.equals(key, ignoreCase = true)
-                    Text(
-                        text = label,
-                        color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) DvColors.BgHover else Color.Transparent)
-                            .clickable { onFilterChange(key) }
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
+                            .heightIn(min = 44.dp)
+                            .clickable { onFilterChange(key) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) DvColors.BgHover else Color.Transparent)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+            if (loading && hits.isNotEmpty()) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                    color = DvColors.TextSecondary,
+                    trackColor = DvColors.BgSurface,
+                )
+            }
 
             when {
                 loading && hits.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp),
+                            .heightIn(min = 120.dp, max = 180.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(color = DvColors.TextSecondary)
+                        CircularProgressIndicator(
+                            color = DvColors.TextSecondary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(26.dp),
+                        )
                     }
                 }
                 error != null && hits.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp)
+                            .heightIn(min = 120.dp, max = 200.dp)
                             .padding(16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(text = "Search failed", color = DvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(text = error, color = DvColors.TextSecondary, fontSize = 12.sp)
-                            Text(
-                                text = "Retry",
-                                color = DvColors.TextPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                            Text(text = error, color = DvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+                            Box(
                                 modifier = Modifier
+                                    .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(DvColors.BgElevated)
                                     .clickable(onClick = onRetry)
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
+                                    .padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
@@ -208,13 +240,14 @@ fun SymbolSearchSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp),
+                            .heightIn(min = 110.dp, max = 160.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = if (query.isBlank()) "Type a symbol to search markets" else "No markets matched \"$query\"",
                             color = DvColors.TextSecondary,
                             fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
@@ -231,7 +264,7 @@ fun SymbolSearchSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectHit(hit) }
-                                    .padding(vertical = 10.dp, horizontal = 2.dp),
+                                    .padding(vertical = 7.dp, horizontal = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -240,8 +273,8 @@ fun SymbolSearchSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    TickerLogo(sourceSlug = hit.sourceSlug, symbol = hit.fullSymbol, size = 30.dp)
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    TickerLogo(sourceSlug = hit.sourceSlug, symbol = hit.fullSymbol, size = 32.dp)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -264,12 +297,13 @@ fun SymbolSearchSheet(
                                                 Text(
                                                     text = badge,
                                                     color = DvColors.TextSecondary,
-                                                    fontSize = 9.5.sp,
+                                                    fontSize = 9.sp,
                                                     fontWeight = FontWeight.SemiBold,
+                                                    letterSpacing = 0.4.sp,
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(4.dp))
                                                         .background(DvColors.BgElevated)
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                        .padding(horizontal = 5.dp, vertical = 2.dp),
                                                 )
                                             }
                                         }
@@ -290,25 +324,28 @@ fun SymbolSearchSheet(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     if (hit.price != null && hit.price.isFinite()) {
                                         Text(
                                             text = Formatters.formatPrice(hit.price),
                                             color = DvColors.TextPrimary,
-                                            fontSize = 12.5.sp,
-                                            fontFamily = OpenChartMono,
-                                            fontWeight = FontWeight.Medium,
+                                            style = SearchTabularMono.copy(
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            maxLines = 1,
                                         )
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
                                             .clickable {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onToggleWatchlist(hit)
-                                            }
-                                            .padding(6.dp),
+                                            },
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         StarIcon(
                                             filled = isWatched,

@@ -11,7 +11,6 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,12 +18,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -49,16 +52,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,7 +85,11 @@ import app.openchart.android.ui.sheets.ManageListsSheet
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
 import java.util.Locale
-import kotlin.math.abs
+
+private val TabularMonoStyle = TextStyle(
+    fontFamily = OpenChartMono,
+    fontFeatureSettings = "tnum",
+)
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +132,7 @@ fun WatchlistScreen(
     val displayedItems: List<WatchlistEntry> = remember(rawItems, quotes, sortMode) {
         WatchlistSorter.sort(rawItems, quotes, sortMode)
     }
+    val quotesMissing = displayedItems.isNotEmpty() && displayedItems.none { quotes.containsKey(it.key) } && !quotesRefreshing
     val currentTitle = if (selectedListId == "FLAGGED") {
         "Flagged"
     } else {
@@ -146,20 +157,21 @@ fun WatchlistScreen(
             .fillMaxSize()
             .background(DvColors.BgCanvas),
     ) {
-        // 1. Clean TradingView-style Header (zero boxy button borders)
+        // 1. Clean TradingView-style Header (zero boxy button borders, >=44dp touch targets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DvColors.BgSurface)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { showManageLists = true }
-                    .padding(6.dp),
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showManageLists = true },
+                contentAlignment = Alignment.Center,
             ) {
                 ListsMenuIcon(color = DvColors.TextPrimary, size = 20.dp)
             }
@@ -168,8 +180,10 @@ fun WatchlistScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .padding(horizontal = 8.dp)
-                    .clickable { showManageLists = true },
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showManageLists = true }
+                    .padding(horizontal = 10.dp),
             ) {
                 Text(
                     text = currentTitle,
@@ -189,14 +203,15 @@ fun WatchlistScreen(
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(enabled = !quotesRefreshing, onClick = onRefreshQuotes)
-                        .padding(6.dp),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !quotesRefreshing, onClick = onRefreshQuotes),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box(modifier = Modifier.graphicsLayer { rotationZ = spinAngle }) {
                         RefreshIcon(
@@ -207,73 +222,97 @@ fun WatchlistScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenSearch)
-                        .padding(5.dp),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenSearch),
+                    contentAlignment = Alignment.Center,
                 ) {
                     ExploreNavIcon(color = DvColors.TextPrimary, size = 20.dp, contentDescription = "Search markets")
                 }
             }
         }
 
-        // 2. Borderless TradingView-style Category Strip (soft fill ONLY on active tab)
+        // 2. Borderless Category Strip (compact visual pills inside >=44dp touch targets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DvColors.BgSurface)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val flagSelected = selectedListId == "FLAGGED"
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (flagSelected) DvColors.BgHover else Color.Transparent)
-                    .clickable { onSelectList("FLAGGED") }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                    .clickable { onSelectList("FLAGGED") },
                 contentAlignment = Alignment.Center,
             ) {
-                FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 15.dp, contentDescription = "Flagged symbols")
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (flagSelected) DvColors.BgHover else Color.Transparent)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 14.dp, contentDescription = "Flagged symbols")
+                }
             }
 
             lists.forEach { list ->
                 val selected = selectedListId == list.id
-                Text(
-                    text = list.name,
-                    color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                    fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) DvColors.BgHover else Color.Transparent)
-                        .clickable { onSelectList(list.id) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .heightIn(min = 44.dp)
+                        .clickable { onSelectList(list.id) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = list.name,
+                        color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
+                        fontSize = 13.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) DvColors.BgHover else Color.Transparent)
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                    .clickable { showManageLists = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "+",
+                    color = DvColors.TextMuted,
+                    fontSize = 17.sp,
                 )
             }
 
-            Text(
-                text = "+",
-                color = DvColors.TextMuted,
-                fontSize = 17.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { showManageLists = true }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-
             Box {
-                Text(
-                    text = if (sortMode == WatchlistSort.CUSTOM) "Sort ▾" else "${sortMode.label} ▾",
-                    color = if (sortMode != WatchlistSort.CUSTOM) DvColors.TextPrimary else DvColors.TextMuted,
-                    fontSize = 12.5.sp,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else Color.Transparent)
-                        .clickable { showSortMenu = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                        .heightIn(min = 44.dp)
+                        .clickable { showSortMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (sortMode == WatchlistSort.CUSTOM) "Sort ▾" else "${sortMode.label} ▾",
+                        color = if (sortMode != WatchlistSort.CUSTOM) DvColors.TextPrimary else DvColors.TextMuted,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (sortMode != WatchlistSort.CUSTOM) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else Color.Transparent)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
                 DropdownMenu(
                     expanded = showSortMenu,
                     onDismissRequest = { showSortMenu = false },
@@ -308,6 +347,40 @@ fun WatchlistScreen(
                 color = DvColors.TextSecondary,
                 trackColor = DvColors.BgSurface,
             )
+        } else if (quotesMissing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DvColors.BgElevated)
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Quotes unavailable · Pull or tap retry",
+                    color = DvColors.TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onRefreshQuotes)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Retry",
+                        color = DvColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
         }
 
         // 3. Symbol Rows List with Pull-to-Refresh
@@ -320,29 +393,68 @@ fun WatchlistScreen(
         ) {
             if (displayedItems.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = if (selectedListId == "FLAGGED") "No flagged symbols yet" else "This list is empty",
-                            color = DvColors.TextSecondary,
-                            fontSize = 14.sp,
+                            color = DvColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "+ Add Markets",
-                            color = DvColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(DvColors.BgElevated)
-                                .clickable(onClick = onOpenSearch)
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            text = if (selectedListId == "FLAGGED") {
+                                "Swipe right on any market row to flag it for quick access."
+                            } else {
+                                "Add crypto, stocks, forex, or prediction markets to track live quotes."
+                            },
+                            color = DvColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            textAlign = TextAlign.Center,
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(DvColors.BgElevated)
+                                    .clickable(onClick = onOpenSearch)
+                                    .padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "+ Add Markets",
+                                    color = DvColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (selectedListId != "FLAGGED") {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(DvColors.BgSurface)
+                                        .clickable(onClick = onRefreshQuotes)
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Refresh",
+                                        color = DvColors.TextSecondary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -353,7 +465,7 @@ fun WatchlistScreen(
                         val isActive = entry.key == activeMarketKey
                         val dismissState = rememberSwipeToDismissBoxState()
 
-                        // Subtle animated green/red price-tick flash when live price updates
+                        // Refined subtle tick flash (smooth decay, never garish)
                         var prevSeenPrice by remember(entry.key) { mutableStateOf(quote?.price) }
                         var tickFlashDir by remember(entry.key) { mutableStateOf(0) }
                         LaunchedEffect(quote?.price) {
@@ -362,7 +474,7 @@ fun WatchlistScreen(
                             if (nowP != null && oldP != null && nowP != oldP) {
                                 tickFlashDir = if (nowP > oldP) 1 else -1
                                 prevSeenPrice = nowP
-                                delay(420L)
+                                delay(260L)
                                 tickFlashDir = 0
                             } else if (nowP != null && oldP == null) {
                                 prevSeenPrice = nowP
@@ -371,12 +483,21 @@ fun WatchlistScreen(
                         val rowBaseBg = if (isActive) DvColors.BgSurface else DvColors.BgCanvas
                         val animatedRowBg by animateColorAsState(
                             targetValue = when (tickFlashDir) {
-                                1 -> DvColors.Bull.copy(alpha = 0.14f)
-                                -1 -> DvColors.Bear.copy(alpha = 0.14f)
+                                1 -> DvColors.Bull.copy(alpha = 0.065f)
+                                -1 -> DvColors.Bear.copy(alpha = 0.065f)
                                 else -> rowBaseBg
                             },
-                            animationSpec = tween(durationMillis = if (tickFlashDir != 0) 90 else 360),
+                            animationSpec = tween(durationMillis = if (tickFlashDir != 0) 70 else 480),
                             label = "tickFlash",
+                        )
+                        val animatedPriceColor by animateColorAsState(
+                            targetValue = when (tickFlashDir) {
+                                1 -> DvColors.Bull
+                                -1 -> DvColors.Bear
+                                else -> DvColors.TextPrimary
+                            },
+                            animationSpec = tween(durationMillis = if (tickFlashDir != 0) 70 else 420),
+                            label = "tickPrice",
                         )
 
                         LaunchedEffect(dismissState.currentValue) {
@@ -437,30 +558,30 @@ fun WatchlistScreen(
                                         menuEntry = entry
                                     },
                                 )
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(start = 14.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 TickerLogo(
                                     sourceSlug = entry.sourceSlug,
                                     symbol = entry.symbol,
-                                    size = 34.dp,
+                                    size = 32.dp,
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Text(
                                             text = entry.symbol,
                                             color = DvColors.TextPrimary,
-                                            fontSize = 14.5.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -468,7 +589,7 @@ fun WatchlistScreen(
                                             FlagBookmarkIcon(
                                                 filled = true,
                                                 color = DvColors.Bear,
-                                                size = 11.dp,
+                                                size = 10.dp,
                                                 contentDescription = "Flagged",
                                             )
                                         }
@@ -495,59 +616,81 @@ fun WatchlistScreen(
                                     positive = (quote?.change ?: (spark.last() - spark.first())) >= 0.0,
                                     modifier = Modifier
                                         .padding(horizontal = 6.dp)
-                                        .width(50.dp)
+                                        .width(46.dp)
                                         .height(22.dp),
                                 )
                             }
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
                             ) {
-                                Column(horizontalAlignment = Alignment.End) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.widthIn(min = 84.dp),
+                                ) {
                                     if (quote != null) {
                                         val chg = quote.change ?: 0.0
                                         val pct = quote.changePct ?: 0.0
                                         val col = if (chg >= 0.0) DvColors.Bull else DvColors.Bear
                                         Text(
                                             text = Formatters.formatPrice(quote.price, quote.decimals, quote.quotedInUnits),
-                                            color = DvColors.TextPrimary,
-                                            fontSize = 14.sp,
-                                            fontFamily = OpenChartMono,
-                                            fontWeight = FontWeight.SemiBold,
+                                            color = animatedPriceColor,
+                                            style = TabularMonoStyle.copy(
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            maxLines = 1,
                                         )
                                         if (quote.changePct != null) {
                                             val sign = if (chg >= 0.0) "+" else ""
                                             Text(
                                                 text = String.format(
                                                     Locale.US,
-                                                    "%s%s  %s%.2f%%",
-                                                    sign,
-                                                    Formatters.formatPrice(chg, quote.decimals, quote.quotedInUnits),
+                                                    "%s%.2f%%",
                                                     sign,
                                                     pct,
                                                 ),
                                                 color = col,
-                                                fontSize = 10.5.sp,
-                                                fontFamily = OpenChartMono,
-                                                fontWeight = FontWeight.Medium,
+                                                style = TabularMonoStyle.copy(
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                maxLines = 1,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "—",
+                                                color = DvColors.TextMuted,
+                                                style = TabularMonoStyle.copy(fontSize = 10.5.sp),
                                             )
                                         }
                                     } else {
-                                        Text(
-                                            text = "...",
-                                            color = DvColors.TextMuted,
-                                            fontSize = 13.sp,
-                                            fontFamily = OpenChartMono,
+                                        // Flat tonal placeholder bars while quote loads
+                                        Box(
+                                            modifier = Modifier
+                                                .width(64.dp)
+                                                .height(12.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(DvColors.BgElevated),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(40.dp)
+                                                .height(10.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(DvColors.BgElevated),
                                         )
                                     }
                                 }
 
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { menuEntry = entry }
-                                        .padding(6.dp),
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { menuEntry = entry },
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     MoreVertIcon(color = DvColors.TextMuted, size = 16.dp)
                                 }
@@ -603,17 +746,37 @@ private fun SparklineMini(
     modifier: Modifier = Modifier,
 ) {
     val lineCol = if (positive) DvColors.Bull else DvColors.Bear
+    val baseCol = DvColors.TextMuted.copy(alpha = 0.28f)
+    val path = remember { Path() }
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f) }
+
     Canvas(modifier = modifier) {
         if (values.size < 2) return@Canvas
         val minV = values.min()
         val maxV = values.max()
         val span = (maxV - minV).takeIf { it > 1e-12 } ?: 1.0
-        val path = Path()
+        val padPx = 1.5.dp.toPx()
+        val usableH = (size.height - padPx * 2f).coerceAtLeast(1f)
+
+        val baseY = size.height - (((values.first() - minV) / span).toFloat() * usableH) - padPx
+        drawLine(
+            color = baseCol,
+            start = Offset(0f, baseY),
+            end = Offset(size.width, baseY),
+            strokeWidth = 0.75.dp.toPx(),
+            pathEffect = dashEffect,
+        )
+
+        path.reset()
         values.forEachIndexed { idx, v ->
             val x = (idx.toFloat() / (values.size - 1)) * size.width
-            val y = size.height - (((v - minV) / span).toFloat() * (size.height - 2f)) - 1f
+            val y = size.height - (((v - minV) / span).toFloat() * usableH) - padPx
             if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        drawPath(path, lineCol, style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(
+            path = path,
+            color = lineCol,
+            style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }

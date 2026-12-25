@@ -5,8 +5,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.openchart.android.R
+
+const val TABULAR_NUMS_FEATURE = "tnum"
 
 val OpenChartSans = FontFamily(
     Font(R.font.inter_regular, weight = FontWeight.Normal),
@@ -20,6 +23,36 @@ val OpenChartMono = FontFamily(
     Font(R.font.jetbrains_mono_medium, weight = FontWeight.Medium),
     Font(R.font.jetbrains_mono_semibold, weight = FontWeight.SemiBold),
     Font(R.font.jetbrains_mono_bold, weight = FontWeight.Bold),
+)
+
+fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = TABULAR_NUMS_FEATURE)
+
+fun tabularMonoStyle(
+    fontSize: TextUnit = 13.sp,
+    fontWeight: FontWeight = FontWeight.Medium,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+): TextStyle = TextStyle(
+    fontFamily = OpenChartMono,
+    fontWeight = fontWeight,
+    fontSize = fontSize,
+    lineHeight = lineHeight,
+    letterSpacing = letterSpacing,
+    fontFeatureSettings = TABULAR_NUMS_FEATURE,
+)
+
+fun tabularSansStyle(
+    fontSize: TextUnit = 13.sp,
+    fontWeight: FontWeight = FontWeight.Medium,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+): TextStyle = TextStyle(
+    fontFamily = OpenChartSans,
+    fontWeight = fontWeight,
+    fontSize = fontSize,
+    lineHeight = lineHeight,
+    letterSpacing = letterSpacing,
+    fontFeatureSettings = TABULAR_NUMS_FEATURE,
 )
 
 val Typography = Typography(

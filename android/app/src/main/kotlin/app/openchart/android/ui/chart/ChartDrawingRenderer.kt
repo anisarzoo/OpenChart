@@ -29,24 +29,183 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
+// Non-blue Fibonacci palette (neutral slates, warm amber/gold, green, violet)
 internal val FIB_RATIO_COLORS = mapOf(
     0.0 to 0xFF787B86L,
     0.236 to 0xFFF23645L,
     0.382 to 0xFFF59E0BL,
     0.5 to 0xFF4CAF50L,
     0.618 to 0xFF089981L,
-    0.786 to 0xFF00BCD4L,
+    0.786 to 0xFF9C6ADEL,
     1.0 to 0xFF787B86L,
-    1.272 to 0xFF9C6ADEL,
-    1.618 to 0xFF00BCD4L,
+    1.272 to 0xFFC084FCL,
+    1.618 to 0xFFEAB308L,
 )
 
-internal fun LinePattern.toPathEffect(strokePx: Float): PathEffect? = when (this) {
-    LinePattern.SOLID -> null
-    LinePattern.DASHED -> PathEffect.dashPathEffect(floatArrayOf(strokePx * 5f, strokePx * 3.5f), 0f)
-    LinePattern.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(strokePx * 1.6f, strokePx * 2.8f), 0f)
+/** Returns crisp high-contrast ink (dark obsidian or pure white) for any pill background. */
+internal fun contrastInkFor(bg: Color): Color {
+    val lum = 0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue
+    return if (lum > 0.54f) Color(0xFF0F131A) else Color.White
+}
+
+/**
+ * Reusable scratch state hoisted outside Canvas {} to keep 120Hz draw passes allocation-free.
+ * Single-threaded (Compose UI draw thread only).
+ */
+internal class ChartDrawScratch(
+    monoTypeface: Typeface,
+    monoBoldTypeface: Typeface,
+    sansBoldTypeface: Typeface,
+) {
+    val linePath = Path()
+    val fillPath = Path()
+    val drawPath = Path()
+
+    val dashEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+    val dotEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 5f), 0f)
+    val midDashEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+    private val effectCache = HashMap<Int, PathEffect>(16)
+
+    val axisPaintRegular = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = monoTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val axisPaintBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = monoBoldTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = sansBoldTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val badgeRectPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val badgeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+    }
+    val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = monoBoldTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val countdownTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = monoTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val rsiTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = monoBoldTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val obTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = sansBoldTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val divTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = sansBoldTypeface
+    }
+    val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = monoBoldTypeface
+        fontFeatureSettings = "tnum"
+    }
+    val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = sansBoldTypeface
+    }
+    val wmSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = sansBoldTypeface
+    }
+
+    val dateFormatter = SimpleDateFormat("dd MMM HH:mm", Locale.US)
+    val dateObj = Date()
+
+    // Flat arrays of occupied rectangles (l, t, r, b) & axis intervals (lo, hi) for anti-overlap
+    val labelRects = FloatArray(4 * 96)
+    var labelRectCount = 0
+
+    val priceAxisBounds = FloatArray(2 * 64)
+    var priceAxisBoundCount = 0
+
+    val timeAxisBounds = FloatArray(2 * 32)
+    var timeAxisBoundCount = 0
+
+    fun resetFrame() {
+        labelRectCount = 0
+        priceAxisBoundCount = 0
+        timeAxisBoundCount = 0
+    }
+
+    fun addLabelRect(l: Float, t: Float, r: Float, b: Float) {
+        val idx = labelRectCount * 4
+        if (idx + 3 >= labelRects.size) return
+        labelRects[idx] = l
+        labelRects[idx + 1] = t
+        labelRects[idx + 2] = r
+        labelRects[idx + 3] = b
+        labelRectCount++
+    }
+
+    fun overlapsLabel(l: Float, t: Float, r: Float, b: Float, pad: Float = 2f): Boolean {
+        val ql = l - pad
+        val qt = t - pad
+        val qr = r + pad
+        val qb = b + pad
+        for (i in 0 until labelRectCount) {
+            val base = i * 4
+            if (qr > labelRects[base] && ql < labelRects[base + 2] && qb > labelRects[base + 1] && qt < labelRects[base + 3]) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun addPriceAxisBound(top: Float, bot: Float) {
+        val idx = priceAxisBoundCount * 2
+        if (idx + 1 >= priceAxisBounds.size) return
+        priceAxisBounds[idx] = top
+        priceAxisBounds[idx + 1] = bot
+        priceAxisBoundCount++
+    }
+
+    fun overlapsPriceAxis(top: Float, bot: Float): Boolean {
+        for (i in 0 until priceAxisBoundCount) {
+            val base = i * 2
+            if (bot > priceAxisBounds[base] && top < priceAxisBounds[base + 1]) return true
+        }
+        return false
+    }
+
+    fun addTimeAxisBound(left: Float, right: Float) {
+        val idx = timeAxisBoundCount * 2
+        if (idx + 1 >= timeAxisBounds.size) return
+        timeAxisBounds[idx] = left
+        timeAxisBounds[idx + 1] = right
+        timeAxisBoundCount++
+    }
+
+    fun overlapsTimeAxis(left: Float, right: Float): Boolean {
+        for (i in 0 until timeAxisBoundCount) {
+            val base = i * 2
+            if (right > timeAxisBounds[base] && left < timeAxisBounds[base + 1]) return true
+        }
+        return false
+    }
+
+    fun pathEffectFor(pattern: LinePattern, strokePx: Float): PathEffect? {
+        if (pattern == LinePattern.SOLID) return null
+        val bucket = (strokePx * 4f).roundToInt().coerceIn(4, 80)
+        val key = (pattern.ordinal shl 8) or bucket
+        return effectCache.getOrPut(key) {
+            val w = bucket / 4f
+            when (pattern) {
+                LinePattern.DASHED -> PathEffect.dashPathEffect(floatArrayOf(w * 5f, w * 3.5f), 0f)
+                LinePattern.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(w * 1.6f, w * 2.8f), 0f)
+                LinePattern.SOLID -> dotEffect
+            }
+        }
+    }
 }
 
 internal fun DrawScope.drawUserDrawing(
@@ -60,8 +219,7 @@ internal fun DrawScope.drawUserDrawing(
     densityScale: Float,
     toScreen: (ChartPoint) -> Offset,
     priceToY: (Double) -> Float,
-    rectPaint: Paint,
-    textPaint: Paint,
+    scratch: ChartDrawScratch,
 ) {
     if (!drawing.visible && !isDraft) return
     val pts = drawing.points
@@ -69,8 +227,10 @@ internal fun DrawScope.drawUserDrawing(
 
     val col = Color(drawing.colorArgb)
     val baseStrokePx = (drawing.lineWidthDp * densityScale).coerceIn(1.5f, 18f)
-    val dash = drawing.linePattern.toPathEffect(baseStrokePx)
+    val dash = scratch.pathEffectFor(drawing.linePattern, baseStrokePx)
     val strokeW = if (selected) baseStrokePx + 1.0f else baseStrokePx
+    val rectPaint = scratch.badgeRectPaint
+    val textPaint = scratch.badgeTextPaint
 
     when (drawing.tool) {
         DrawToolType.HORIZONTAL_LINE -> {
@@ -171,12 +331,11 @@ internal fun DrawScope.drawUserDrawing(
             drawBadgePill(
                 text = infoStr,
                 centerX = (s0.x + s1.x) * 0.5f,
-                centerY = ((s0.y + s1.y) * 0.5f - 18f * densityScale).coerceIn(18f, mainH - 18f),
+                centerY = ((s0.y + s1.y) * 0.5f - 18f * densityScale).coerceIn(18f, (mainH - 18f).coerceAtLeast(18f)),
                 plotWidth = plotW,
                 bgColor = DvColors.BgElevated.copy(alpha = 0.94f),
                 borderColor = col,
-                rectPaint = rectPaint,
-                textPaint = textPaint,
+                scratch = scratch,
                 textColor = DvColors.TextPrimary,
             )
         }
@@ -189,14 +348,13 @@ internal fun DrawScope.drawUserDrawing(
             val s2 = Offset(s0.x, s0.y + offsetY)
             val s3 = Offset(s1.x, s1.y + offsetY)
             if (drawing.showFill) {
-                val fillPath = Path().apply {
-                    moveTo(s0.x, s0.y)
-                    lineTo(s1.x, s1.y)
-                    lineTo(s3.x, s3.y)
-                    lineTo(s2.x, s2.y)
-                    close()
-                }
-                drawPath(fillPath, col.copy(alpha = drawing.fillAlpha))
+                scratch.fillPath.reset()
+                scratch.fillPath.moveTo(s0.x, s0.y)
+                scratch.fillPath.lineTo(s1.x, s1.y)
+                scratch.fillPath.lineTo(s3.x, s3.y)
+                scratch.fillPath.lineTo(s2.x, s2.y)
+                scratch.fillPath.close()
+                drawPath(scratch.fillPath, col.copy(alpha = drawing.fillAlpha))
             }
             val topEdge = DrawingGeometry.clipLineToRect(s0, s1, 0f, 0f, plotW, mainH, drawing.extendLeft, drawing.extendRight)
             val botEdge = DrawingGeometry.clipLineToRect(s2, s3, 0f, 0f, plotW, mainH, drawing.extendLeft, drawing.extendRight)
@@ -213,7 +371,7 @@ internal fun DrawScope.drawUserDrawing(
                     it.first,
                     it.second,
                     strokeWidth = max(1.2f, strokeW * 0.7f),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                    pathEffect = scratch.midDashEffect,
                 )
             }
         }
@@ -227,13 +385,12 @@ internal fun DrawScope.drawUserDrawing(
             val clippedX0 = xL.coerceIn(-40f, plotW + 40f)
             val clippedX1 = xR.coerceIn(-40f, plotW + 40f)
 
-            // Diagonal anchor guide
             drawLine(
                 DvColors.TextMuted.copy(alpha = 0.75f),
                 s0,
                 s1,
                 strokeWidth = 1.4f * densityScale,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                pathEffect = scratch.dashEffect,
             )
 
             val span = pts[1].price - pts[0].price
@@ -272,7 +429,7 @@ internal fun DrawScope.drawUserDrawing(
                 DvColors.TextMuted.copy(alpha = 0.75f),
                 s0, s1,
                 strokeWidth = 1.4f * densityScale,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                pathEffect = scratch.dashEffect,
             )
             if (pts.size >= 3) {
                 val s2 = toScreen(pts[2])
@@ -280,7 +437,7 @@ internal fun DrawScope.drawUserDrawing(
                     DvColors.TextMuted.copy(alpha = 0.75f),
                     s1, s2,
                     strokeWidth = 1.4f * densityScale,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                    pathEffect = scratch.dashEffect,
                 )
                 val move = pts[1].price - pts[0].price
                 val xL = min(s0.x, min(s1.x, s2.x)).coerceIn(0f, plotW)
@@ -310,24 +467,20 @@ internal fun DrawScope.drawUserDrawing(
             val ySl = s2.y
             val w = xR - xL
 
-            // Profit zone
             drawRect(
                 color = DvColors.Bull.copy(alpha = 0.22f),
                 topLeft = Offset(xL, min(yEntry, yTp)),
                 size = Size(w, abs(yTp - yEntry).coerceAtLeast(2f)),
             )
-            // Loss / Stop zone
             drawRect(
                 color = DvColors.Bear.copy(alpha = 0.22f),
                 topLeft = Offset(xL, min(yEntry, ySl)),
                 size = Size(w, abs(ySl - yEntry).coerceAtLeast(2f)),
             )
-            // Borders & Entry divider
             drawLine(DvColors.Bull, Offset(xL, yTp), Offset(xR, yTp), strokeWidth = strokeW, pathEffect = dash)
             drawLine(DvColors.Bear, Offset(xL, ySl), Offset(xR, ySl), strokeWidth = strokeW, pathEffect = dash)
             drawLine(DvColors.TextPrimary.copy(alpha = 0.9f), Offset(xL, yEntry), Offset(xR, yEntry), strokeWidth = strokeW, pathEffect = dash)
 
-            // Stats computation
             val stats = DrawingGeometry.computePositionStats(drawing, candles)
             if (stats != null) {
                 val labelCenterX = max((xL + xR) * 0.5f, xL + 46f * densityScale)
@@ -339,24 +492,22 @@ internal fun DrawScope.drawUserDrawing(
                     drawBadgePill(
                         text = tpTxt,
                         centerX = labelCenterX,
-                        centerY = ((yEntry + yTp) * 0.5f).coerceIn(14f, mainH - 14f),
+                        centerY = ((yEntry + yTp) * 0.5f).coerceIn(14f, (mainH - 14f).coerceAtLeast(14f)),
                         plotWidth = plotW,
-                        bgColor = DvColors.Bull.copy(alpha = 0.88f),
+                        bgColor = DvColors.Bull.copy(alpha = 0.90f),
                         borderColor = null,
-                        rectPaint = rectPaint,
-                        textPaint = textPaint,
+                        scratch = scratch,
                     )
                 }
                 if (abs(ySl - yEntry) > 20f * densityScale) {
                     drawBadgePill(
                         text = slTxt,
                         centerX = labelCenterX,
-                        centerY = ((yEntry + ySl) * 0.5f).coerceIn(14f, mainH - 14f),
+                        centerY = ((yEntry + ySl) * 0.5f).coerceIn(14f, (mainH - 14f).coerceAtLeast(14f)),
                         plotWidth = plotW,
-                        bgColor = DvColors.Bear.copy(alpha = 0.88f),
+                        bgColor = DvColors.Bear.copy(alpha = 0.90f),
                         borderColor = null,
-                        rectPaint = rectPaint,
-                        textPaint = textPaint,
+                        scratch = scratch,
                     )
                 }
                 val midStatus = when (stats.status) {
@@ -374,12 +525,11 @@ internal fun DrawScope.drawUserDrawing(
                 drawBadgePill(
                     text = entryLabel,
                     centerX = max(labelCenterX, xL + 58f * densityScale),
-                    centerY = yEntry.coerceIn(14f, mainH - 14f),
+                    centerY = yEntry.coerceIn(14f, (mainH - 14f).coerceAtLeast(14f)),
                     plotWidth = plotW,
                     bgColor = DvColors.BgSurface.copy(alpha = 0.94f),
                     borderColor = DvColors.TextSecondary,
-                    rectPaint = rectPaint,
-                    textPaint = textPaint,
+                    scratch = scratch,
                     textColor = DvColors.TextPrimary,
                 )
             }
@@ -444,7 +594,8 @@ internal fun DrawScope.drawUserDrawing(
 
         DrawToolType.BRUSH, DrawToolType.HIGHLIGHTER -> {
             if (pts.size < 2) return
-            val path = Path()
+            val path = scratch.drawPath
+            path.reset()
             val first = toScreen(pts[0])
             path.moveTo(first.x, first.y)
             for (i in 1 until pts.size) {
@@ -463,17 +614,17 @@ internal fun DrawScope.drawUserDrawing(
 
         DrawToolType.PRICE_RANGE -> {
             if (pts.size < 2) return
-            drawRangeBox(pts[0], pts[1], plotW, mainH, densityScale, candles, meta, toScreen, rectPaint, textPaint, mode = RangeBoxMode.PRICE)
+            drawRangeBox(pts[0], pts[1], plotW, mainH, densityScale, candles, meta, toScreen, scratch, mode = RangeBoxMode.PRICE)
         }
 
         DrawToolType.DATE_RANGE -> {
             if (pts.size < 2) return
-            drawRangeBox(pts[0], pts[1], plotW, mainH, densityScale, candles, meta, toScreen, rectPaint, textPaint, mode = RangeBoxMode.DATE)
+            drawRangeBox(pts[0], pts[1], plotW, mainH, densityScale, candles, meta, toScreen, scratch, mode = RangeBoxMode.DATE)
         }
 
         DrawToolType.DATE_PRICE_RANGE, DrawToolType.MEASURE -> {
             if (pts.size < 2) return
-            drawRangeBox(pts[0], pts[1], plotW, mainH, densityScale, candles, meta, toScreen, rectPaint, textPaint, mode = RangeBoxMode.BOTH)
+            drawRangeBox(pts[0], pts[1], plotW, mainH, densityScale, candles, meta, toScreen, scratch, mode = RangeBoxMode.BOTH)
         }
 
         DrawToolType.TEXT -> {
@@ -482,12 +633,11 @@ internal fun DrawScope.drawUserDrawing(
             drawBadgePill(
                 text = txt,
                 centerX = s.x,
-                centerY = s.y.coerceIn(14f, mainH - 14f),
+                centerY = s.y.coerceIn(14f, (mainH - 14f).coerceAtLeast(14f)),
                 plotWidth = plotW,
                 bgColor = DvColors.BgSurface.copy(alpha = 0.90f),
                 borderColor = col,
-                rectPaint = rectPaint,
-                textPaint = textPaint,
+                scratch = scratch,
                 textColor = col,
             )
         }
@@ -501,20 +651,19 @@ internal fun DrawScope.drawUserDrawing(
             drawBadgePill(
                 text = txt,
                 centerX = boxPt.x,
-                centerY = boxPt.y.coerceIn(14f, mainH - 14f),
+                centerY = boxPt.y.coerceIn(14f, (mainH - 14f).coerceAtLeast(14f)),
                 plotWidth = plotW,
                 bgColor = col.copy(alpha = 0.92f),
                 borderColor = null,
-                rectPaint = rectPaint,
-                textPaint = textPaint,
-                textColor = if (drawing.colorArgb == 0xFFE8ECF2L) Color.Black else Color.White,
+                scratch = scratch,
+                textColor = contrastInkFor(col),
             )
         }
 
         DrawToolType.PRICE_LABEL -> {
             val tip = toScreen(pts[0])
-            val labelX = (tip.x + 48f * densityScale).coerceAtMost(plotW - 40f)
-            val labelY = (tip.y - 20f * densityScale).coerceIn(14f, mainH - 14f)
+            val labelX = (tip.x + 48f * densityScale).coerceAtMost((plotW - 40f).coerceAtLeast(4f))
+            val labelY = (tip.y - 20f * densityScale).coerceIn(14f, (mainH - 14f).coerceAtLeast(14f))
             drawLine(col, tip, Offset(labelX, labelY), strokeWidth = strokeW)
             drawCircle(col, radius = 3.5f * densityScale, center = tip)
             drawBadgePill(
@@ -524,16 +673,14 @@ internal fun DrawScope.drawUserDrawing(
                 plotWidth = plotW,
                 bgColor = col,
                 borderColor = null,
-                rectPaint = rectPaint,
-                textPaint = textPaint,
-                textColor = if (drawing.colorArgb == 0xFFE8ECF2L) Color.Black else Color.White,
+                scratch = scratch,
+                textColor = contrastInkFor(col),
             )
         }
 
         DrawToolType.NONE, DrawToolType.ERASER -> Unit
     }
 
-    // Draw prominent circular TradingView-style control handles ONLY for the selected or active draft drawing
     if (selected || isDraft) {
         val handles = DrawingGeometry.screenHandles(drawing, toScreen, plotW, mainH)
         val outerR = 7.5f * densityScale
@@ -545,6 +692,7 @@ internal fun DrawScope.drawUserDrawing(
             }
         }
     }
+    rectPaint.color = Color.Transparent.toArgb()
 }
 
 private enum class RangeBoxMode { PRICE, DATE, BOTH }
@@ -558,8 +706,7 @@ private fun DrawScope.drawRangeBox(
     candles: List<Candle>,
     meta: SymbolMeta,
     toScreen: (ChartPoint) -> Offset,
-    rectPaint: Paint,
-    textPaint: Paint,
+    scratch: ChartDrawScratch,
     mode: RangeBoxMode,
 ) {
     val s0 = toScreen(p0)
@@ -580,7 +727,6 @@ private fun DrawScope.drawRangeBox(
     drawRect(col.copy(alpha = 0.16f), topLeft = Offset(left, top), size = Size(w, h))
     drawRect(col, topLeft = Offset(left, top), size = Size(w, h), style = Stroke(width = 1.6f * densityScale))
 
-    // Directional guide arrow
     if (mode != RangeBoxMode.DATE) {
         val midX = (left + right) * 0.5f
         drawLine(col, Offset(midX, s0.y), Offset(midX, s1.y), strokeWidth = 1.5f * densityScale)
@@ -598,7 +744,7 @@ private fun DrawScope.drawRangeBox(
         RangeBoxMode.DATE -> "${bars} bars · $dur"
         RangeBoxMode.BOTH -> "$signedDelta (${DrawingGeometry.formatSignedPct(gain, p0.price)}) · ${bars}b $dur"
     }
-    val pillY = if (mode == RangeBoxMode.DATE) mainH * 0.5f else ((top + bot) * 0.5f).coerceIn(16f, mainH - 16f)
+    val pillY = if (mode == RangeBoxMode.DATE) mainH * 0.5f else ((top + bot) * 0.5f).coerceIn(16f, (mainH - 16f).coerceAtLeast(16f))
     drawBadgePill(
         text = label,
         centerX = (left + right) * 0.5f,
@@ -606,8 +752,8 @@ private fun DrawScope.drawRangeBox(
         plotWidth = plotW,
         bgColor = col,
         borderColor = null,
-        rectPaint = rectPaint,
-        textPaint = textPaint,
+        scratch = scratch,
+        textColor = contrastInkFor(col),
     )
 }
 
@@ -621,25 +767,25 @@ internal fun DrawScope.drawAxisPricePill(
     bgColor: Color,
     textColor: Color,
     densityScale: Float,
-    rectPaint: Paint,
-    baseTextPaint: Paint,
+    scratch: ChartDrawScratch,
 ) {
     val h = 17f * densityScale
     val top = (y - h * 0.5f).coerceIn(2f, (mainH - h - 2f).coerceAtLeast(2f))
-    rectPaint.color = bgColor.toArgb()
+    val bot = top + h
+    scratch.addPriceAxisBound(top - 2f, bot + 2f)
+    scratch.badgeRectPaint.color = bgColor.toArgb()
     drawContext.canvas.nativeCanvas.drawRoundRect(
         plotW + 2f,
         top,
         plotW + tagW,
-        top + h,
+        bot,
         5f,
         5f,
-        rectPaint,
+        scratch.badgeRectPaint,
     )
-    val pPaint = Paint(baseTextPaint).apply {
-        color = textColor.toArgb()
-        textSize = 10f * densityScale
-    }
+    val pPaint = scratch.pillTextPaint
+    pPaint.color = textColor.toArgb()
+    pPaint.textSize = 10f * densityScale
     drawContext.canvas.nativeCanvas.drawText(
         Formatters.formatPrice(price, meta),
         plotW + 6f * densityScale,
@@ -656,31 +802,24 @@ internal fun DrawScope.drawAxisTimePill(
     timeAxisH: Float,
     bgColor: Color,
     densityScale: Float,
-    rectPaint: Paint,
-    baseTextPaint: Paint,
+    scratch: ChartDrawScratch,
 ) {
-    val sdf = SimpleDateFormat("dd MMM HH:mm", Locale.US)
-    val text = sdf.format(Date(timeMs))
-    val pPaint = Paint(baseTextPaint).apply {
-        color = Color.White.toArgb()
-        textSize = 10f * densityScale
-    }
+    scratch.dateObj.time = timeMs
+    val text = scratch.dateFormatter.format(scratch.dateObj)
+    val pPaint = scratch.pillTextPaint
+    pPaint.color = contrastInkFor(bgColor).toArgb()
+    pPaint.textSize = 10f * densityScale
     val tw = pPaint.measureText(text)
     val pad = 8f * densityScale
     val w = tw + pad * 2f
     val cx = x.coerceIn(w * 0.5f + 2f, (plotW - w * 0.5f - 2f).coerceAtLeast(w * 0.5f + 2f))
+    val left = cx - w * 0.5f
+    val right = cx + w * 0.5f
     val top = totalPlotH + 2f
     val bot = totalPlotH + (timeAxisH - 3f).coerceAtLeast(16f)
-    rectPaint.color = bgColor.toArgb()
-    drawContext.canvas.nativeCanvas.drawRoundRect(
-        cx - w * 0.5f,
-        top,
-        cx + w * 0.5f,
-        bot,
-        5f,
-        5f,
-        rectPaint,
-    )
+    scratch.addTimeAxisBound(left - 4f, right + 4f)
+    scratch.badgeRectPaint.color = bgColor.toArgb()
+    drawContext.canvas.nativeCanvas.drawRoundRect(left, top, right, bot, 5f, 5f, scratch.badgeRectPaint)
     drawContext.canvas.nativeCanvas.drawText(
         text,
         cx - tw * 0.5f,
@@ -709,10 +848,11 @@ internal fun DrawScope.drawBadgePill(
     plotWidth: Float,
     bgColor: Color,
     borderColor: Color?,
-    rectPaint: Paint,
-    textPaint: Paint,
-    textColor: Color = Color.White,
+    scratch: ChartDrawScratch,
+    textColor: Color = contrastInkFor(bgColor),
 ) {
+    val textPaint = scratch.badgeTextPaint
+    val rectPaint = scratch.badgeRectPaint
     val prevColor = textPaint.color
     textPaint.color = textColor.toArgb()
     val tw = textPaint.measureText(text)
@@ -734,12 +874,8 @@ internal fun DrawScope.drawBadgePill(
         rectPaint,
     )
     if (borderColor != null) {
-        val strokeP = Paint().apply {
-            isAntiAlias = true
-            style = Paint.Style.STROKE
-            strokeWidth = 1.5f
-            color = borderColor.toArgb()
-        }
+        val strokeP = scratch.badgeStrokePaint
+        strokeP.color = borderColor.toArgb()
         drawContext.canvas.nativeCanvas.drawRoundRect(
             safeCx - halfW,
             centerY - h * 0.5f,
