@@ -35,9 +35,9 @@ object ChartViewportMath {
         if (!zoomFactor.isFinite() || zoomFactor <= 0f || barWidthPx <= 0f || candleCount <= 0) {
             return barWidthPx to rightMarginBars
         }
-        val fitAllMin = (plotWidthPx / candleCount.coerceAtLeast(12)).coerceIn(minBarWidthPx, defaultBarWidthPx)
+        val fitAllMin = safeCoerceIn(plotWidthPx / candleCount.coerceAtLeast(12), minBarWidthPx, defaultBarWidthPx)
         val effectiveMin = min(minBarWidthPx, fitAllMin)
-        val newW = (barWidthPx * zoomFactor).coerceIn(effectiveMin, maxBarWidthPx)
+        val newW = safeCoerceIn(barWidthPx * zoomFactor, effectiveMin, maxBarWidthPx)
         if (abs(newW - barWidthPx) < 0.005f) return barWidthPx to rightMarginBars
 
         val oldVisible = plotWidthPx / barWidthPx
@@ -58,12 +58,17 @@ object ChartViewportMath {
         dragDeltaY: Float,
         autoSpan: Double,
     ): Pair<Double, Double> {
-        val mid = 0.5 * (topPrice + bottomPrice)
-        val halfSpan = 0.5 * (topPrice - bottomPrice).coerceAtLeast(1e-9)
+        val safeAuto = if (autoSpan.isFinite() && autoSpan > 0.0) autoSpan else 1.0
+        val safeTop = if (topPrice.isFinite()) topPrice else safeAuto
+        val safeBot = if (bottomPrice.isFinite()) bottomPrice else 0.0
+        val hi = maxOf(safeTop, safeBot)
+        val lo = minOf(safeTop, safeBot)
+        val mid = 0.5 * (hi + lo)
+        val halfSpan = (0.5 * (hi - lo)).coerceAtLeast(1e-9)
         // Drag DOWN (+dy) zooms OUT (widens price span); drag UP (-dy) zooms IN (narrows span)
-        val factor = exp((dragDeltaY * 0.006).coerceIn(-0.4, 0.4))
+        val factor = if (dragDeltaY.isFinite()) exp((dragDeltaY * 0.006).coerceIn(-0.4, 0.4)) else 1.0
         val minHalf = (abs(mid) * 0.0005).coerceAtLeast(1e-7)
-        val maxHalf = autoSpan.coerceAtLeast(1e-7) * 12.0
+        val maxHalf = maxOf(safeAuto * 12.0, minHalf * 4.0)
         val newHalf = (halfSpan * factor).coerceIn(minHalf, maxHalf)
         return (mid + newHalf) to (mid - newHalf)
     }

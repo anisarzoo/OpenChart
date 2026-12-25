@@ -216,6 +216,8 @@ fun ChartCanvas(
         rightMarginBars = 4.5f
         barWidthPx = defaultBarWidthPx
         yAutoScale = true
+        manualTopPrice = 0.0
+        manualBottomPrice = 0.0
         crosshairIndex = -1
         crosshairPrice = null
         showCrosshairPlusMenu = false
@@ -489,14 +491,21 @@ fun ChartCanvas(
     }
 
     fun zoomPriceAxis(dragDeltaY: Float) {
-        val baseTop = if (yAutoScale) curAutoTopPrice else manualTopPrice
-        val baseBot = if (yAutoScale) curAutoBottomPrice else manualBottomPrice
+        val autoSpanSafe = curAutoSpan.coerceAtLeast(1e-9)
+        val staleBounds = manualTopPrice <= manualBottomPrice ||
+            !manualTopPrice.isFinite() ||
+            !manualBottomPrice.isFinite() ||
+            manualBottomPrice > curAutoTopPrice + autoSpanSafe * 20.0 ||
+            manualTopPrice < curAutoBottomPrice - autoSpanSafe * 20.0
+        val useAuto = curYAuto || staleBounds
+        val baseTop = if (useAuto) curAutoTopPrice else manualTopPrice
+        val baseBot = if (useAuto) curAutoBottomPrice else manualBottomPrice
         yAutoScale = false
         val (newTop, newBot) = ChartViewportMath.zoomPriceRange(
             topPrice = baseTop,
             bottomPrice = baseBot,
             dragDeltaY = dragDeltaY,
-            autoSpan = curAutoSpan,
+            autoSpan = autoSpanSafe,
         )
         manualTopPrice = newTop
         manualBottomPrice = newBot
@@ -1960,6 +1969,8 @@ fun ChartCanvas(
                         onDoubleTap = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             yAutoScale = true
+                            manualTopPrice = 0.0
+                            manualBottomPrice = 0.0
                         },
                     )
                 },
