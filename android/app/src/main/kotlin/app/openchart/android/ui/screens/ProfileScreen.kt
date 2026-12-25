@@ -20,13 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +59,7 @@ import app.openchart.android.data.SignalAlertType
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.CompactToggle
 import app.openchart.android.ui.components.EyeToggleIcon
+import app.openchart.android.ui.components.FlatSheet
 import app.openchart.android.ui.components.LockIcon
 import app.openchart.android.ui.components.SheetHeader
 import app.openchart.android.ui.components.SheetSectionLabel
@@ -72,7 +69,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     themeMode: AppThemeMode,
@@ -392,7 +388,6 @@ fun ProfileScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiagnosticsSheet(
     crashLog: String?,
@@ -402,25 +397,12 @@ private fun DiagnosticsSheet(
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
+                .padding(bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             SheetHeader(title = "Diagnostics", onAction = onDismiss)
@@ -527,7 +509,6 @@ private fun SettingsRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ApiKeysSheet(
     savedCmcKey: String,
@@ -544,25 +525,12 @@ private fun ApiKeysSheet(
     var oandaToken by remember(savedOandaKeys) { mutableStateOf(savedOandaKeys.first) }
     var oandaAccountId by remember(savedOandaKeys) { mutableStateOf(savedOandaKeys.second) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 650.dp)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
+                .padding(bottom = 14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -589,6 +557,7 @@ private fun ApiKeysSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -625,7 +594,6 @@ private fun ApiKeysSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotificationsSheet(
     prefs: NotificationPrefs,
@@ -636,25 +604,12 @@ private fun NotificationsSheet(
 ) {
     val cooldownOptions = listOf(0 to "0m", 15 to "15m", 60 to "1h", 240 to "4h", 1440 to "24h")
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 660.dp)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
+                .padding(bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -679,6 +634,7 @@ private fun NotificationsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
             ) {
                 if (!hasPermission) {
@@ -845,7 +801,6 @@ private fun NotifToggleRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PriceAlertsManagerSheet(
     alerts: List<PriceAlert>,
@@ -859,25 +814,12 @@ private fun PriceAlertsManagerSheet(
     var selectedTab by remember { mutableIntStateOf(0) }
     val dateFmt = remember { SimpleDateFormat("dd MMM HH:mm", Locale.US) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
+                .padding(bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(

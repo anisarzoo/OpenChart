@@ -17,13 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +39,7 @@ import app.openchart.android.data.MagnetMode
 import app.openchart.android.data.PriceScaleMode
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.CompactToggle
+import app.openchart.android.ui.components.FlatSheet
 import app.openchart.android.ui.components.FlatSlider
 import app.openchart.android.ui.components.SheetHeader
 import app.openchart.android.ui.components.SheetSectionLabel
@@ -52,7 +49,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChartSettingsSheet(
     settings: IndicatorSettings,
@@ -71,25 +67,12 @@ fun ChartSettingsSheet(
 ) {
     val st = settings.style
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 650.dp)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
+                .padding(bottom = 14.dp),
         ) {
             SheetHeader(title = "Chart Settings", onAction = onDismiss)
             Spacer(modifier = Modifier.height(10.dp))
@@ -98,6 +81,7 @@ fun ChartSettingsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
             ) {
                 SheetSectionLabel("SERIES & SCALE")
@@ -343,7 +327,6 @@ fun ChartSettingsSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MarketStatusSheet(
     analysis: ChartAnalysis?,
@@ -373,24 +356,12 @@ fun MarketStatusSheet(
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }.format(Date(nowMs))
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 26.dp),
+                .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(

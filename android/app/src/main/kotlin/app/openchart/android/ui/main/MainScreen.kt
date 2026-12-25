@@ -365,8 +365,12 @@ fun MainScreen(
                                     },
                                     onCloseSplitView = viewModel::toggleSplitView,
                                     onRetrySecondary = viewModel::retrySecondaryChart,
+                                    onSelectSplitPane = viewModel::selectActiveSplitPane,
                                     onSyncedCrosshairTime = viewModel::setSyncedCrosshairTime,
-                                    onOpenTools = { showToolsSheet = true },
+                                    onOpenTools = {
+                                        viewModel.selectActiveSplitPane(1)
+                                        showToolsSheet = true
+                                    },
                                     onOpenObjectTree = { showObjectTreeSheet = true },
                                     onOpenDrawingProperties = { editingDrawingId = it },
                                     onOpenIndicators = { showIndicatorsSheet = true },
@@ -679,6 +683,7 @@ private fun ChartTabView(
     onOpenSecondaryTimeframe: () -> Unit,
     onCloseSplitView: () -> Unit,
     onRetrySecondary: () -> Unit,
+    onSelectSplitPane: (Int) -> Unit,
     onSyncedCrosshairTime: (Long?) -> Unit,
     onOpenTools: () -> Unit,
     onOpenObjectTree: () -> Unit,
@@ -763,131 +768,133 @@ private fun ChartTabView(
         val bullCol = Color(palette.upArgb)
         val bearCol = Color(palette.downArgb)
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(DvColors.BgSurface)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (!state.splitViewEnabled) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DvColors.BgSurface)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                TickerLogo(
-                    sourceSlug = analysis?.meta?.sourceSlug ?: state.sourceSlug,
-                    symbol = analysis?.meta?.symbol ?: state.symbol,
-                    size = 28.dp,
-                    modifier = Modifier.clickable(onClick = onOpenSearch),
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clickable(onClick = onOpenSearch),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Text(
-                        text = analysis?.meta?.symbol ?: state.symbol,
-                        color = DvColors.TextPrimary,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    TickerLogo(
+                        sourceSlug = analysis?.meta?.sourceSlug ?: state.sourceSlug,
+                        symbol = analysis?.meta?.symbol ?: state.symbol,
+                        size = 28.dp,
+                        modifier = Modifier.clickable(onClick = onOpenSearch),
                     )
-                    Text(
-                        text = "${analysis?.meta?.sourceName ?: state.sourceSlug} · ${state.timeframe}",
-                        color = DvColors.TextSecondary,
-                        fontSize = 10.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                // Tappable live market status dot (opens Market Status sheet like TradingView)
-                val liveColor = when (state.liveMode) {
-                    "streaming" -> DvColors.Bull
-                    "polling" -> DvColors.OrangeFast
-                    else -> DvColors.TextMuted
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenMarketStatus)
-                        .padding(6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(liveColor),
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (lastCandle != null && prevCandle != null) {
-                    val up = lastCandle.close >= prevCandle.close
-                    val col = if (up) bullCol else bearCol
-                    Column(horizontalAlignment = Alignment.End) {
+                            .weight(1f, fill = false)
+                            .clickable(onClick = onOpenSearch),
+                    ) {
                         Text(
-                            text = Formatters.formatPrice(lastCandle.close, analysis?.meta),
-                            color = col,
-                            fontSize = 14.sp,
-                            fontFamily = OpenChartMono,
+                            text = analysis?.meta?.symbol ?: state.symbol,
+                            color = DvColors.TextPrimary,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = Formatters.formatChangePct(prevCandle.close, lastCandle.close),
-                            color = col,
+                            text = "${analysis?.meta?.sourceName ?: state.sourceSlug} · ${state.timeframe}",
+                            color = DvColors.TextSecondary,
                             fontSize = 10.5.sp,
-                            fontFamily = OpenChartMono,
-                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-                // Dynamic Consensus color dot — ONLY rendered when user enables Consensus indicator!
-                if (state.settings.showConsensusSignals) {
-                    val cons = analysis?.indicators?.consensus
-                    val dotCol = when {
-                        cons?.verdict?.contains("BUY") == true -> bullCol
-                        cons?.verdict?.contains("SELL") == true -> bearCol
+                    // Tappable live market status dot (opens Market Status sheet like TradingView)
+                    val liveColor = when (state.liveMode) {
+                        "streaming" -> DvColors.Bull
+                        "polling" -> DvColors.OrangeFast
                         else -> DvColors.TextMuted
                     }
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
                             .clip(CircleShape)
-                            .background(dotCol.copy(alpha = 0.20f))
-                            .border(1.dp, dotCol.copy(alpha = 0.6f), CircleShape)
-                            .clickable(onClick = onOpenConsensus),
+                            .clickable(onClick = onOpenMarketStatus)
+                            .padding(6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(9.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
-                                .background(dotCol),
+                                .background(liveColor),
                         )
                     }
                 }
-                if (hideChrome) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onToggleFullscreen)
-                            .padding(5.dp),
-                    ) {
-                        FullscreenIcon(isFullscreen = true, color = DvColors.TextPrimary, size = 17.dp)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (lastCandle != null && prevCandle != null) {
+                        val up = lastCandle.close >= prevCandle.close
+                        val col = if (up) bullCol else bearCol
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = Formatters.formatPrice(lastCandle.close, analysis?.meta),
+                                color = col,
+                                fontSize = 14.sp,
+                                fontFamily = OpenChartMono,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = Formatters.formatChangePct(prevCandle.close, lastCandle.close),
+                                color = col,
+                                fontSize = 10.5.sp,
+                                fontFamily = OpenChartMono,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    // Dynamic Consensus color dot — ONLY rendered when user enables Consensus indicator!
+                    if (state.settings.showConsensusSignals) {
+                        val cons = analysis?.indicators?.consensus
+                        val dotCol = when {
+                            cons?.verdict?.contains("BUY") == true -> bullCol
+                            cons?.verdict?.contains("SELL") == true -> bearCol
+                            else -> DvColors.TextMuted
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(dotCol.copy(alpha = 0.20f))
+                                .border(1.dp, dotCol.copy(alpha = 0.6f), CircleShape)
+                                .clickable(onClick = onOpenConsensus),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(dotCol),
+                            )
+                        }
+                    }
+                    if (hideChrome) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onToggleFullscreen)
+                                .padding(5.dp),
+                        ) {
+                            FullscreenIcon(isFullscreen = true, color = DvColors.TextPrimary, size = 17.dp)
+                        }
                     }
                 }
             }
-        }
 
-        HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+        }
 
         if (state.loading && analysis != null) {
             LinearProgressIndicator(
@@ -977,47 +984,90 @@ private fun ChartTabView(
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
         }
 
-        // 2. Full-Height Chart Area (Single or Synced 2-Pane Split View)
+        // 2. Full-Height Chart Area (Single or Symmetric Synced 2-Pane Split View)
         val primaryPane: @Composable (Modifier) -> Unit = { paneMod ->
-            Box(modifier = paneMod) {
-                when {
-                    analysis != null -> {
-                        ChartCanvas(
-                            analysis = analysis,
-                            settings = state.settings,
-                            drawings = state.drawings,
-                            alerts = activeAlerts,
-                            selectedDrawingId = state.selectedDrawingId,
-                            activeTool = state.activeTool,
-                            activeDrawColor = state.activeDrawColor,
-                            drawingPrefs = state.drawingPrefs,
-                            pendingPoints = state.pendingPoints,
-                            crosshairLocked = state.crosshairLocked,
-                            zoomInCount = state.zoomInCount,
-                            zoomOutCount = state.zoomOutCount,
-                            resetViewCount = state.resetViewCount,
-                            loadingOlder = state.olderBarsLoading,
-                            hasMoreHistory = state.hasMoreHistory,
-                            onSelectDrawing = onSelectDrawing,
-                            onEraseDrawing = onEraseDrawing,
-                            onCommitNewDrawing = onCommitNewDrawing,
-                            onUpdatePendingPoints = onUpdatePendingPoints,
-                            onUpdateDrawingLive = onUpdateDrawingLive,
-                            onToggleLegendCollapse = onToggleLegendCollapse,
-                            onCrosshairToggle = onCrosshairToggle,
-                            onOpenConsensus = onOpenConsensus,
-                            onUpdateSettings = onUpdateSettings,
-                            onQuickHorizontalLine = onQuickHorizontalLine,
-                            onQuickPriceAlert = onQuickPriceAlert,
-                            onUpdatePriceAlert = onUpdatePriceAlert,
-                            onLoadOlderHistory = onLoadOlderHistory,
-                            compareSeries = state.compareSeries,
-                            onClearCompare = onClearCompare,
-                            externalCrosshairTimeMs = if (state.splitViewEnabled) state.syncedCrosshairTimeMs else null,
-                            onCrosshairTimeChanged = onSyncedCrosshairTime,
-                            compact = state.splitViewEnabled,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+            Column(modifier = paneMod.background(DvColors.BgCanvas)) {
+                if (state.splitViewEnabled) {
+                    val liveColor = when (state.liveMode) {
+                        "streaming" -> DvColors.Bull
+                        "polling" -> DvColors.OrangeFast
+                        else -> DvColors.TextMuted
+                    }
+                    val cons = analysis?.indicators?.consensus
+                    val consDotColor = if (state.settings.showConsensusSignals) {
+                        when {
+                            cons?.verdict?.contains("BUY") == true -> bullCol
+                            cons?.verdict?.contains("SELL") == true -> bearCol
+                            else -> DvColors.TextMuted
+                        }
+                    } else null
+                    SplitPaneHeader(
+                        sourceSlug = analysis?.meta?.sourceSlug ?: state.sourceSlug,
+                        symbol = analysis?.meta?.symbol ?: state.symbol,
+                        timeframe = state.timeframe,
+                        priceText = lastCandle?.let { Formatters.formatPrice(it.close, analysis?.meta) },
+                        changePctText = if (lastCandle != null && prevCandle != null) Formatters.formatChangePct(prevCandle.close, lastCandle.close) else null,
+                        isUp = lastCandle != null && prevCandle != null && lastCandle.close >= prevCandle.close,
+                        bullCol = bullCol,
+                        bearCol = bearCol,
+                        isFocused = state.activeSplitPane == 1,
+                        liveStatusColor = liveColor,
+                        onStatusClick = onOpenMarketStatus,
+                        consensusDotColor = consDotColor,
+                        onConsensusClick = onOpenConsensus,
+                        showClose = false,
+                        onHeaderTap = { onSelectSplitPane(1) },
+                        onSymbolClick = {
+                            onSelectSplitPane(1)
+                            onOpenSearch()
+                        },
+                        onTimeframeClick = {
+                            onSelectSplitPane(1)
+                            onOpenTimeframe()
+                        },
+                        onCloseClick = {},
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when {
+                        analysis != null -> {
+                            ChartCanvas(
+                                analysis = analysis,
+                                settings = state.settings,
+                                drawings = state.drawings,
+                                alerts = activeAlerts,
+                                selectedDrawingId = state.selectedDrawingId,
+                                activeTool = state.activeTool,
+                                activeDrawColor = state.activeDrawColor,
+                                drawingPrefs = state.drawingPrefs,
+                                pendingPoints = state.pendingPoints,
+                                crosshairLocked = state.crosshairLocked,
+                                zoomInCount = state.zoomInCount,
+                                zoomOutCount = state.zoomOutCount,
+                                resetViewCount = state.resetViewCount,
+                                loadingOlder = state.olderBarsLoading,
+                                hasMoreHistory = state.hasMoreHistory,
+                                onSelectDrawing = onSelectDrawing,
+                                onEraseDrawing = onEraseDrawing,
+                                onCommitNewDrawing = onCommitNewDrawing,
+                                onUpdatePendingPoints = onUpdatePendingPoints,
+                                onUpdateDrawingLive = onUpdateDrawingLive,
+                                onToggleLegendCollapse = onToggleLegendCollapse,
+                                onCrosshairToggle = onCrosshairToggle,
+                                onOpenConsensus = onOpenConsensus,
+                                onUpdateSettings = onUpdateSettings,
+                                onQuickHorizontalLine = onQuickHorizontalLine,
+                                onQuickPriceAlert = onQuickPriceAlert,
+                                onUpdatePriceAlert = onUpdatePriceAlert,
+                                onLoadOlderHistory = onLoadOlderHistory,
+                                compareSeries = state.compareSeries,
+                                onClearCompare = onClearCompare,
+                                externalCrosshairTimeMs = if (state.splitViewEnabled) state.syncedCrosshairTimeMs else null,
+                                onCrosshairTimeChanged = onSyncedCrosshairTime,
+                                onPaneFocused = { if (state.splitViewEnabled) onSelectSplitPane(1) },
+                                compact = state.splitViewEnabled,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         if (state.replayActive && rawAnalysis != null) {
                             Row(
                                 modifier = Modifier
@@ -1148,6 +1198,7 @@ private fun ChartTabView(
                     }
                 }
             }
+            }
         }
 
         val secondaryPane: @Composable (Modifier) -> Unit = { paneMod ->
@@ -1156,103 +1207,59 @@ private fun ChartTabView(
             val secPrev = if (secAnalysis != null && secAnalysis.candles.size >= 2) {
                 secAnalysis.candles[secAnalysis.candles.size - 2]
             } else secLast
-            val secSettings = remember(state.settings, isLandscape) {
-                state.settings.copy(showRsiMulti = if (isLandscape) state.settings.showRsiMulti else false)
-            }
+            val secConsDotColor = if (state.settings.showConsensusSignals) {
+                val secCons = secAnalysis?.indicators?.consensus
+                when {
+                    secCons?.verdict?.contains("BUY") == true -> bullCol
+                    secCons?.verdict?.contains("SELL") == true -> bearCol
+                    else -> DvColors.TextMuted
+                }
+            } else null
 
             Column(modifier = paneMod.background(DvColors.BgCanvas)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(DvColors.BgSurface)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        TickerLogo(
-                            sourceSlug = secAnalysis?.meta?.sourceSlug ?: state.secondarySourceSlug,
-                            symbol = secAnalysis?.meta?.symbol ?: state.secondarySymbol,
-                            size = 18.dp,
-                            modifier = Modifier.clickable(onClick = onOpenSecondarySearch),
-                        )
-                        Text(
-                            text = secAnalysis?.meta?.symbol ?: state.secondarySymbol,
-                            color = DvColors.TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable(onClick = onOpenSecondarySearch)
-                                .padding(horizontal = 2.dp, vertical = 1.dp),
-                        )
-                        Text(
-                            text = state.secondaryTimeframe,
-                            color = DvColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontFamily = OpenChartMono,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(DvColors.BgElevated)
-                                .clickable(onClick = onOpenSecondaryTimeframe)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (secLast != null && secPrev != null) {
-                            val secCol = if (secLast.close >= secPrev.close) bullCol else bearCol
-                            Text(
-                                text = Formatters.formatPrice(secLast.close, secAnalysis?.meta),
-                                color = secCol,
-                                fontSize = 11.5.sp,
-                                fontFamily = OpenChartMono,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = Formatters.formatChangePct(secPrev.close, secLast.close),
-                                color = secCol,
-                                fontSize = 10.sp,
-                                fontFamily = OpenChartMono,
-                            )
-                        }
-                        Text(
-                            text = "×",
-                            color = DvColors.TextSecondary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable(onClick = onCloseSplitView)
-                                .padding(horizontal = 5.dp),
-                        )
-                    }
-                }
-                HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+                SplitPaneHeader(
+                    sourceSlug = secAnalysis?.meta?.sourceSlug ?: state.secondarySourceSlug,
+                    symbol = secAnalysis?.meta?.symbol ?: state.secondarySymbol,
+                    timeframe = state.secondaryTimeframe,
+                    priceText = secLast?.let { Formatters.formatPrice(it.close, secAnalysis.meta) },
+                    changePctText = if (secLast != null && secPrev != null) Formatters.formatChangePct(secPrev.close, secLast.close) else null,
+                    isUp = secLast != null && secPrev != null && secLast.close >= secPrev.close,
+                    bullCol = bullCol,
+                    bearCol = bearCol,
+                    isFocused = state.activeSplitPane == 2,
+                    liveStatusColor = null,
+                    onStatusClick = {},
+                    consensusDotColor = secConsDotColor,
+                    onConsensusClick = onOpenConsensus,
+                    showClose = true,
+                    onHeaderTap = { onSelectSplitPane(2) },
+                    onSymbolClick = {
+                        onSelectSplitPane(2)
+                        onOpenSecondarySearch()
+                    },
+                    onTimeframeClick = {
+                        onSelectSplitPane(2)
+                        onOpenSecondaryTimeframe()
+                    },
+                    onCloseClick = onCloseSplitView,
+                )
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         secAnalysis != null -> {
                             ChartCanvas(
                                 analysis = secAnalysis,
-                                settings = secSettings,
-                                drawings = emptyList(),
+                                settings = state.settings,
+                                drawings = state.secondaryDrawings,
                                 alerts = emptyList(),
                                 crosshairLocked = false,
+                                resetViewCount = state.secondaryResetCount,
                                 onToggleLegendCollapse = onToggleLegendCollapse,
                                 onCrosshairToggle = onCrosshairToggle,
                                 onOpenConsensus = onOpenConsensus,
                                 onUpdateSettings = onUpdateSettings,
                                 externalCrosshairTimeMs = state.syncedCrosshairTimeMs,
                                 onCrosshairTimeChanged = onSyncedCrosshairTime,
+                                onPaneFocused = { onSelectSplitPane(2) },
                                 compact = true,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -1449,28 +1456,58 @@ private fun ChartTabView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = state.symbol,
-                        color = DvColors.TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenSearch)
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                    )
-                    Text(
-                        text = state.timeframe,
-                        color = DvColors.TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenTimeframe)
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                    )
+                    if (state.splitViewEnabled) {
+                        val focusedTf = if (state.activeSplitPane == 2) state.secondaryTimeframe else state.timeframe
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(DvColors.BgElevated)
+                                .clickable {
+                                    if (state.activeSplitPane == 2) onOpenSecondaryTimeframe() else onOpenTimeframe()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "P${state.activeSplitPane}",
+                                color = DvColors.TextSecondary,
+                                fontSize = 10.5.sp,
+                                fontFamily = OpenChartMono,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = focusedTf,
+                                color = DvColors.TextPrimary,
+                                fontSize = 12.sp,
+                                fontFamily = OpenChartMono,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = state.symbol,
+                            color = DvColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenSearch)
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                        )
+                        Text(
+                            text = state.timeframe,
+                            color = DvColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenTimeframe)
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                        )
+                    }
                 }
 
                 Row(
@@ -1530,6 +1567,156 @@ private fun ChartTabView(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SplitPaneHeader(
+    sourceSlug: String,
+    symbol: String,
+    timeframe: String,
+    priceText: String?,
+    changePctText: String?,
+    isUp: Boolean,
+    bullCol: Color,
+    bearCol: Color,
+    isFocused: Boolean,
+    liveStatusColor: Color?,
+    onStatusClick: () -> Unit,
+    consensusDotColor: Color?,
+    onConsensusClick: () -> Unit,
+    showClose: Boolean,
+    onHeaderTap: () -> Unit,
+    onSymbolClick: () -> Unit,
+    onTimeframeClick: () -> Unit,
+    onCloseClick: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().background(DvColors.BgSurface)) {
+        // Subtle top hairline indicates which pane currently holds focus (flat monochrome, zero blue)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isFocused) 1.5.dp else 1.dp)
+                .background(if (isFocused) DvColors.TextPrimary.copy(alpha = 0.72f) else DvColors.Hairline),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clickable(onClick = onHeaderTap)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                TickerLogo(
+                    sourceSlug = sourceSlug,
+                    symbol = symbol,
+                    size = 16.dp,
+                    modifier = Modifier.clickable(onClick = onSymbolClick),
+                )
+                Text(
+                    text = symbol,
+                    color = if (isFocused) DvColors.TextPrimary else DvColors.TextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = onSymbolClick)
+                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                )
+                Text(
+                    text = timeframe,
+                    color = DvColors.TextPrimary,
+                    fontSize = 10.sp,
+                    fontFamily = OpenChartMono,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(DvColors.BgElevated)
+                        .clickable(onClick = onTimeframeClick)
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                )
+                if (liveStatusColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onStatusClick)
+                            .padding(3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(liveStatusColor),
+                        )
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (priceText != null) {
+                    val priceCol = if (isUp) bullCol else bearCol
+                    Text(
+                        text = priceText,
+                        color = priceCol,
+                        fontSize = 11.sp,
+                        fontFamily = OpenChartMono,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    if (changePctText != null) {
+                        Text(
+                            text = changePctText,
+                            color = priceCol,
+                            fontSize = 9.5.sp,
+                            fontFamily = OpenChartMono,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (consensusDotColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(consensusDotColor.copy(alpha = 0.22f))
+                            .border(1.dp, consensusDotColor.copy(alpha = 0.6f), CircleShape)
+                            .clickable(onClick = onConsensusClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.5.dp)
+                                .clip(CircleShape)
+                                .background(consensusDotColor),
+                        )
+                    }
+                }
+                if (showClose) {
+                    Text(
+                        text = "×",
+                        color = DvColors.TextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(onClick = onCloseClick)
+                            .padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
     }
 }
 

@@ -20,12 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +55,7 @@ import app.openchart.android.data.WatchlistEntry
 import app.openchart.android.data.WatchlistList
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.EyeToggleIcon
+import app.openchart.android.ui.components.FlatSheet
 import app.openchart.android.ui.components.LayersObjectTreeIcon
 import app.openchart.android.ui.components.LockIcon
 import app.openchart.android.ui.components.MagnetIcon
@@ -84,63 +81,57 @@ private val TIMEFRAME_GROUPS = listOf(
     "Days & Up" to listOf("1D", "3D", "1W", "1M"),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimeframePickerSheet(
     currentTimeframe: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 22.dp),
+                .padding(bottom = 18.dp),
         ) {
             SheetHeader(title = "Timeframe", onAction = onDismiss)
             Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
 
-            TIMEFRAME_GROUPS.forEach { (groupName, choices) ->
-                SheetSectionLabel(groupName.uppercase())
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    choices.forEach { tf ->
-                        val selected = currentTimeframe.equals(tf, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) DvColors.TextPrimary else DvColors.BgElevated)
-                                .clickable {
-                                    onSelect(tf)
-                                    onDismiss()
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = tf,
-                                color = if (selected) DvColors.BgCanvas else DvColors.TextPrimary,
-                                fontSize = 13.sp,
-                                fontFamily = OpenChartMono,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                TIMEFRAME_GROUPS.forEach { (groupName, choices) ->
+                    SheetSectionLabel(groupName.uppercase())
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        choices.forEach { tf ->
+                            val selected = currentTimeframe.equals(tf, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) DvColors.TextPrimary else DvColors.BgElevated)
+                                    .clickable {
+                                        onSelect(tf)
+                                        onDismiss()
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = tf,
+                                    color = if (selected) DvColors.BgCanvas else DvColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontFamily = OpenChartMono,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 }
@@ -149,7 +140,6 @@ fun TimeframePickerSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DrawingToolsSheet(
     activeTool: DrawToolType,
@@ -177,24 +167,11 @@ fun DrawingToolsSheet(
     var selectedTab by remember { mutableStateOf("Favorites") }
     val tabs = listOf("Favorites", "Tools") + DrawCategory.entries.map { it.label }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -620,7 +597,6 @@ private fun UtilityTile(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ObjectTreeSheet(
     drawings: List<ChartDrawing>,
@@ -633,24 +609,11 @@ fun ObjectTreeSheet(
     onClearAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -741,7 +704,6 @@ fun ObjectTreeSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DrawingPropertiesSheet(
     drawing: ChartDrawing,
@@ -752,31 +714,26 @@ fun DrawingPropertiesSheet(
 ) {
     var textBuf by remember(drawing.id) { mutableStateOf(drawing.labelText) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("${drawing.tool.label} Settings", color = DvColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text("Done", color = DvColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onDismiss).padding(6.dp))
             }
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
 
             // Colors
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -904,6 +861,8 @@ fun DrawingPropertiesSheet(
                 )
             }
 
+            }
+
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(if (drawing.locked) "Unlock" else "Lock", enabled = true, modifier = Modifier.weight(1f)) {
@@ -918,7 +877,7 @@ fun DrawingPropertiesSheet(
                     onDismiss()
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
@@ -968,7 +927,6 @@ private fun ActionButton(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManageListsSheet(
     lists: List<WatchlistList>,
@@ -983,24 +941,11 @@ fun ManageListsSheet(
     var editingId by remember { mutableStateOf<String?>(null) }
     var editBuffer by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -1067,6 +1012,13 @@ fun ManageListsSheet(
                 )
             }
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             lists.forEach { list ->
                 val isSelected = list.id == selectedListId
                 val isEditing = editingId == list.id
@@ -1152,11 +1104,11 @@ fun ManageListsSheet(
                     }
                 }
             }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EntryActionsSheet(
     entry: WatchlistEntry,
@@ -1172,23 +1124,11 @@ fun EntryActionsSheet(
     onRemoveFromCurrent: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
@@ -1198,6 +1138,14 @@ fun EntryActionsSheet(
                 fontWeight = FontWeight.SemiBold,
             )
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -1304,11 +1252,11 @@ fun EntryActionsSheet(
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
+            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PriceAlertSheet(
     symbol: String,
@@ -1326,23 +1274,12 @@ fun PriceAlertSheet(
     val parsed = inputText.replace(",", "").toDoubleOrNull()
     val valid = parsed != null && parsed.isFinite() && parsed > 0.0
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(

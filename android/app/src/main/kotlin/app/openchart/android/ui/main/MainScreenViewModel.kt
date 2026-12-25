@@ -112,6 +112,9 @@ data class MainUiState(
     val secondaryAnalysis: ChartAnalysis? = null,
     val secondaryLoading: Boolean = false,
     val secondaryError: String? = null,
+    val secondaryDrawings: List<ChartDrawing> = emptyList(),
+    val secondaryResetCount: Int = 0,
+    val activeSplitPane: Int = 1,
     val syncedCrosshairTimeMs: Long? = null,
 ) {
     val activeMarketKey: String get() = "$sourceSlug:${symbol.uppercase()}"
@@ -145,6 +148,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     private var replayJob: Job? = null
     private var watchlistStreamJob: Job? = null
     private var secondaryChartJob: Job? = null
+    private var secondaryLiveJob: Job? = null
     private var lastWidgetRefreshMs: Long = 0L
 
     init {
@@ -342,9 +346,11 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val st = _uiState.value
         if (st.splitViewEnabled) {
             secondaryChartJob?.cancel()
+            secondaryLiveJob?.cancel()
             _uiState.update {
                 it.copy(
                     splitViewEnabled = false,
+                    activeSplitPane = 1,
                     syncedCrosshairTimeMs = null,
                 )
             }
@@ -361,12 +367,23 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             it.copy(
                 splitViewEnabled = true,
+                activeSplitPane = 1,
                 secondarySourceSlug = secSource,
                 secondarySymbol = secSymbol,
                 secondaryTimeframe = secTf,
             )
         }
         loadSecondaryChart(secSource, secSymbol, secTf)
+        startSecondaryLiveLoop()
+    }
+
+    fun selectActiveSplitPane(pane: Int) {
+        val target = if (pane == 2) 2 else 1
+        _uiState.update { if (it.activeSplitPane == target) it else it.copy(activeSplitPane = target) }
+    }
+
+    fun triggerSecondaryResetView() {
+        _uiState.update { it.copy(secondaryResetCount = it.secondaryResetCount + 1) }
     }
 
     fun selectSecondaryMarket(sourceSlug: String, symbol: String) {
@@ -389,14 +406,46 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { if (it.syncedCrosshairTimeMs == timeMs) it else it.copy(syncedCrosshairTimeMs = timeMs) }
     }
 
+    private fun startSecondaryLiveLoop() {
+        secondaryLiveJob?.cancel()
+        secondaryLiveJob = viewModelScope.launch {
+            while (isActive) {
+                delay(3_000L)
+                val st = _uiState.value
+                if (!st.splitViewEnabled) break
+                if (st.activeTab != AppTab.CHART || st.secondaryLoading) continue
+                val reqSrc = st.secondarySourceSlug
+                val reqSym = st.secondarySymbol
+                val reqTf = st.secondaryTimeframe
+                val params = st.settings.params
+                RustBridge.analyzeChartSnapshot(reqSrc, reqSym, reqTf, limit = 500, params = params)
+                    .onSuccess { fresh ->
+                        _uiState.update { cur ->
+                            if (!cur.splitViewEnabled ||
+                                !cur.secondarySourceSlug.equals(reqSrc, ignoreCase = true) ||
+                                !cur.secondarySymbol.equals(reqSym, ignoreCase = true) ||
+                                cur.secondaryTimeframe != reqTf
+                            ) {
+                                cur
+                            } else {
+                                cur.copy(secondaryAnalysis = fresh, secondaryError = null)
+                            }
+                        }
+                    }
+            }
+        }
+    }
+
     private fun loadSecondaryChart(sourceSlug: String, symbol: String, timeframe: String) {
         secondaryChartJob?.cancel()
         val cached = diskCache.loadChart(sourceSlug, symbol, timeframe)
+        val secDrawings = store.loadDrawings("$sourceSlug:${symbol.uppercase()}")
         _uiState.update {
             it.copy(
                 secondarySourceSlug = sourceSlug,
                 secondarySymbol = symbol,
                 secondaryTimeframe = timeframe,
+                secondaryDrawings = secDrawings,
                 secondaryAnalysis = cached ?: it.secondaryAnalysis?.takeIf { a ->
                     a.meta.sourceSlug == sourceSlug && a.meta.symbol == symbol && a.meta.timeframe == timeframe
                 },
@@ -409,12 +458,14 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             RustBridge.analyzeChartSnapshot(sourceSlug, symbol, timeframe, limit = 500, params = params)
                 .onSuccess { analysis ->
                     diskCache.saveChart(analysis)
+                    val resolvedDrawings = store.loadDrawings("${analysis.meta.sourceSlug}:${analysis.meta.symbol.uppercase()}")
                     _uiState.update {
                         it.copy(
                             secondarySourceSlug = analysis.meta.sourceSlug,
                             secondarySymbol = analysis.meta.symbol,
                             secondaryTimeframe = analysis.meta.timeframe,
                             secondaryAnalysis = analysis,
+                            secondaryDrawings = resolvedDrawings,
                             secondaryLoading = false,
                             secondaryError = null,
                         )
@@ -1413,12 +1464,31 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     _uiState.update { state ->
                         val prev = state.analysis
                         if (poll.changed && prev != null && poll.candles != null && poll.indicators != null) {
+                            val latestPrice = poll.candles.lastOrNull()?.close
+                            val sec = state.secondaryAnalysis
+                            val updatedSec = if (
+                                state.splitViewEnabled &&
+                                sec != null &&
+                                latestPrice != null &&
+                                sec.candles.isNotEmpty() &&
+                                sec.meta.sourceSlug.equals(prev.meta.sourceSlug, ignoreCase = true) &&
+                                sec.meta.symbol.equals(prev.meta.symbol, ignoreCase = true)
+                            ) {
+                                val lastSec = sec.candles.last()
+                                val patchedLast = lastSec.copy(
+                                    close = latestPrice,
+                                    high = maxOf(lastSec.high, latestPrice),
+                                    low = minOf(lastSec.low, latestPrice),
+                                )
+                                sec.copy(candles = sec.candles.dropLast(1) + patchedLast)
+                            } else sec
                             state.copy(
                                 analysis = prev.copy(
                                     candles = poll.candles,
                                     indicators = poll.indicators,
                                     mode = poll.mode,
                                 ),
+                                secondaryAnalysis = updatedSec,
                                 liveMode = poll.mode,
                                 liveStatus = poll.status,
                             )
@@ -1468,6 +1538,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         replayJob?.cancel()
         watchlistStreamJob?.cancel()
         secondaryChartJob?.cancel()
+        secondaryLiveJob?.cancel()
         viewModelScope.launch {
             RustBridge.stopStream()
             RustBridge.stopWatchlistStream()

@@ -140,6 +140,7 @@ fun ChartCanvas(
     onClearCompare: () -> Unit = {},
     externalCrosshairTimeMs: Long? = null,
     onCrosshairTimeChanged: (Long?) -> Unit = {},
+    onPaneFocused: () -> Unit = {},
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -232,11 +233,13 @@ fun ChartCanvas(
     val showRsi = settings.showRsiMulti
     val style = settings.style
     val rsiCollapsedPx = with(density) { 26.dp.toPx() }
-    val effRsiFrac = draggingRsiFrac ?: if (style.rsiMaximized) 0.72f else style.rsiHeightFraction.coerceIn(0.12f, 0.72f)
+    val rawRsiFrac = draggingRsiFrac ?: if (style.rsiMaximized) 0.72f else style.rsiHeightFraction.coerceIn(0.12f, 0.72f)
+    val effRsiFrac = if (compact && draggingRsiFrac == null && !style.rsiMaximized) rawRsiFrac.coerceIn(0.15f, 0.28f) else rawRsiFrac
+    val rsiMinPx = with(density) { if (compact) 52.dp.toPx() else 64.dp.toPx() }
     val rsiHeightPx = when {
         !showRsi -> 0f
         style.rsiCollapsed && draggingRsiFrac == null -> rsiCollapsedPx
-        else -> (totalPlotHeightPx * effRsiFrac).safeCoerceIn(with(density) { 64.dp.toPx() }, (totalPlotHeightPx - 90f).coerceAtLeast(64f))
+        else -> (totalPlotHeightPx * effRsiFrac).safeCoerceIn(rsiMinPx, (totalPlotHeightPx - 84f).coerceAtLeast(rsiMinPx))
     }
     val mainHeightPx = (totalPlotHeightPx - rsiHeightPx).coerceAtLeast(80f)
 
@@ -293,7 +296,7 @@ fun ChartCanvas(
         rawLow = candles.last().low - 1.0
     }
     val autoSpan = (rawHigh - rawLow).coerceAtLeast(1e-9)
-    val autoTopPrice = rawHigh + autoSpan * 0.10
+    val autoTopPrice = rawHigh + autoSpan * (if (compact) 0.17 else 0.14)
     val autoBottomPrice = rawLow - autoSpan * 0.12
 
     val topPrice = if (yAutoScale || manualTopPrice <= manualBottomPrice) autoTopPrice else manualTopPrice
@@ -624,25 +627,28 @@ fun ChartCanvas(
 
             // Main Plot Clipped Layers
             clipRect(left = 0f, top = 0f, right = plotW, bottom = mainHeightPx) {
-                // 2.5. Optional subtle TradingView-style ticker watermark
-                if (style.showWatermark) {
+                // 2.5. Optional subtle TradingView-style ticker watermark (hidden in compact split panes, scaled to plot height)
+                if (style.showWatermark && !compact) {
                     val wmColor = if (isCanvasDark) Color.White.copy(alpha = 0.045f) else Color.Black.copy(alpha = 0.045f)
+                    val wmTitlePx = (mainHeightPx * 0.10f).coerceIn(with(density) { 18.sp.toPx() }, with(density) { 34.sp.toPx() })
+                    val wmSubPx = (wmTitlePx * 0.44f).coerceIn(with(density) { 10.sp.toPx() }, with(density) { 15.sp.toPx() })
                     val wmPaint = Paint().apply {
                         color = wmColor.toArgb()
-                        textSize = with(density) { 36.sp.toPx() }
+                        textSize = wmTitlePx
                         isAntiAlias = true
                         textAlign = Paint.Align.CENTER
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
                     val wmSubPaint = Paint().apply {
                         color = wmColor.toArgb()
-                        textSize = with(density) { 16.sp.toPx() }
+                        textSize = wmSubPx
                         isAntiAlias = true
                         textAlign = Paint.Align.CENTER
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
-                    drawContext.canvas.nativeCanvas.drawText(analysis.meta.symbol, plotW * 0.5f, mainHeightPx * 0.46f, wmPaint)
-                    drawContext.canvas.nativeCanvas.drawText("${analysis.meta.sourceName} · ${analysis.meta.timeframe}", plotW * 0.5f, mainHeightPx * 0.46f + with(density) { 24.dp.toPx() }, wmSubPaint)
+                    val wmBaseY = mainHeightPx * 0.45f
+                    drawContext.canvas.nativeCanvas.drawText(analysis.meta.symbol, plotW * 0.5f, wmBaseY, wmPaint)
+                    drawContext.canvas.nativeCanvas.drawText("${analysis.meta.sourceName} · ${analysis.meta.timeframe}", plotW * 0.5f, wmBaseY + wmSubPx * 1.45f, wmSubPaint)
                 }
 
                 // 3. Volume Histogram (bottom 14% of main plot)
@@ -764,7 +770,7 @@ fun ChartCanvas(
                     }
                 }
 
-                // 6. Major Chart Patterns
+                // 6. Major Chart Patterns (trendlines behind candles; labels drawn in pass 8.5 above candles)
                 if (settings.showPatterns) {
                     for (pat in analysis.indicators.patterns) {
                         val color = when (pat.bias) {
@@ -784,19 +790,6 @@ fun ChartCanvas(
                                     cap = StrokeCap.Round,
                                 )
                             }
-                        }
-                        val ax = barCenterX(pat.anchorIdx)
-                        if (ax in 0f..plotW) {
-                            val ay = priceToY(pat.anchorPrice).safeCoerceIn(18f, mainHeightPx - 18f)
-                            drawPill(
-                                text = pat.name,
-                                centerX = ax,
-                                centerY = (ay - with(density) { 14.dp.toPx() }).safeCoerceIn(16f, mainHeightPx - 16f),
-                                plotWidth = plotW,
-                                bgColor = color.copy(alpha = 0.92f),
-                                rectPaint = badgeRectPaint,
-                                textPaint = badgeTextPaint,
-                            )
                         }
                     }
                 }
@@ -917,6 +910,31 @@ fun ChartCanvas(
                                     size = Size(bodyW, bodyH),
                                 )
                             }
+                        }
+                    }
+                }
+
+                // 8.5. Major Chart Pattern Labels (drawn after candles so wicks/bodies never slice text)
+                if (settings.showPatterns) {
+                    for (pat in analysis.indicators.patterns) {
+                        val ax = barCenterX(pat.anchorIdx)
+                        if (ax in 0f..plotW) {
+                            val color = when (pat.bias) {
+                                "bullish" -> DvColors.Bull
+                                "bearish" -> DvColors.Bear
+                                else -> DvColors.GoldPattern
+                            }
+                            val ay = priceToY(pat.anchorPrice).safeCoerceIn(18f, mainHeightPx - 18f)
+                            val offsetDir = if (pat.bias == "bullish") 1f else -1f
+                            drawPill(
+                                text = pat.name,
+                                centerX = ax,
+                                centerY = (ay + offsetDir * with(density) { 14.dp.toPx() }).safeCoerceIn(16f, mainHeightPx - 16f),
+                                plotWidth = plotW,
+                                bgColor = color.copy(alpha = 0.96f),
+                                rectPaint = badgeRectPaint,
+                                textPaint = badgeTextPaint,
+                            )
                         }
                     }
                 }
@@ -1263,17 +1281,23 @@ fun ChartCanvas(
                     val y80 = rsiToY(rsi.overbought)
                     val y20 = rsiToY(rsi.oversold)
                     val rsiLblX = plotW + with(density) { 6.dp.toPx() }
-                    drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.0f.0", rsi.overbought), rsiLblX, y80 + labelFontPx * 0.35f, axisPaintRegular)
-                    drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.0f.0", rsi.oversold), rsiLblX, y20 + labelFontPx * 0.35f, axisPaintRegular)
-
                     val rsiTagH = with(density) { 17.dp.toPx() }
                     val curY = rsiToY(rsi.currentMean).safeCoerceIn(mainHeightPx + rsiTagH * 0.5f + 2f, mainHeightPx + rsiHeightPx - rsiTagH * 0.5f - 2f)
+                    val rsiTagTop = curY - rsiTagH * 0.5f
+                    val rsiTagBot = curY + rsiTagH * 0.5f
+                    val rsiLblPad = labelFontPx * 0.6f
+                    if (y80 + rsiLblPad < rsiTagTop || y80 - rsiLblPad > rsiTagBot) {
+                        drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.0f.0", rsi.overbought), rsiLblX, y80 + labelFontPx * 0.35f, axisPaintRegular)
+                    }
+                    if (y20 + rsiLblPad < rsiTagTop || y20 - rsiLblPad > rsiTagBot) {
+                        drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.0f.0", rsi.oversold), rsiLblX, y20 + labelFontPx * 0.35f, axisPaintRegular)
+                    }
                     badgeRectPaint.color = rsiLineColor.toArgb()
                     drawContext.canvas.nativeCanvas.drawRoundRect(
                         plotW + 2f,
-                        curY - rsiTagH * 0.5f,
+                        rsiTagTop,
                         plotW + tagW,
-                        curY + rsiTagH * 0.5f,
+                        rsiTagBot,
                         6f,
                         6f,
                         badgeRectPaint,
@@ -1408,6 +1432,7 @@ fun ChartCanvas(
 
                     awaitEachGesture {
                         val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        onPaneFocused()
                         val downTime = System.currentTimeMillis()
                         val downPos = firstDown.position
                         val inMainPlot = downPos.y <= curMainHeightPx
@@ -1950,15 +1975,15 @@ fun ChartCanvas(
             }
         }
 
-        // Top OHLCV & Indicator Legends Overlay (subtle translucent scrim keeps text readable over OB boxes & live price line)
+        // Top OHLCV & Indicator Legends Overlay (opaque enough scrim keeps text crisp even when candles reach high)
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 6.dp, top = 5.dp, end = 78.dp)
+                .padding(start = 6.dp, top = 4.dp, end = 78.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(canvasBgColor.copy(alpha = 0.72f))
-                .padding(horizontal = 5.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .background(canvasBgColor.copy(alpha = 0.88f))
+                .padding(horizontal = 5.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             if (style.showOhlcv) {
                 val isBull = activeCandle.close >= prevCandle.close
@@ -1968,7 +1993,7 @@ fun ChartCanvas(
                 Text(
                     text = "O${Formatters.formatPrice(activeCandle.open, analysis.meta)}  H${Formatters.formatPrice(activeCandle.high, analysis.meta)}  L${Formatters.formatPrice(activeCandle.low, analysis.meta)}  C${Formatters.formatPrice(activeCandle.close, analysis.meta)}",
                     color = valColor,
-                    fontSize = 9.5.sp,
+                    fontSize = if (compact) 8.5.sp else 9.5.sp,
                     fontFamily = OpenChartMono,
                     maxLines = 1,
                     softWrap = false,
@@ -1997,40 +2022,39 @@ fun ChartCanvas(
                     }
                 }
             }
-            if (!compact) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = if (settings.collapseChartLegend) "⌄" else "⌃",
                     color = chartTextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = if (compact) 10.sp else 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .clickable(onClick = onToggleLegendCollapse)
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                        .padding(horizontal = 3.dp, vertical = 0.dp),
                 )
                 if (!settings.collapseChartLegend) {
                     if (settings.showOrderBlocks) {
                         Text(
-                            text = "OB ${settings.params.obSwingLength}·${settings.params.obBullLimit}·${settings.params.obBearLimit} ${if (settings.params.obUseBody) "Body" else "Wick"}",
+                            text = if (compact) "OB ${settings.params.obSwingLength}" else "OB ${settings.params.obSwingLength}·${settings.params.obBullLimit}·${settings.params.obBearLimit} ${if (settings.params.obUseBody) "Body" else "Wick"}",
                             color = chartTextSecondary,
-                            fontSize = 10.sp,
+                            fontSize = if (compact) 9.sp else 10.sp,
                             maxLines = 1,
                         )
                     }
                     if (settings.showEmas) {
-                        Text(text = "EMA ${settings.params.emaFast}/${settings.params.emaMid}/${settings.params.emaSlow}", color = chartTextMuted, fontSize = 10.sp, maxLines = 1)
+                        Text(text = "EMA ${settings.params.emaFast}/${settings.params.emaMid}/${settings.params.emaSlow}", color = chartTextMuted, fontSize = if (compact) 9.sp else 10.sp, maxLines = 1)
                     }
                     if (settings.showSupertrend) {
-                        Text(text = "Supertrend ${settings.params.supertrendPeriod}/${settings.params.supertrendMult}", color = chartTextMuted, fontSize = 10.sp, maxLines = 1)
+                        Text(text = if (compact) "ST ${settings.params.supertrendPeriod}" else "Supertrend ${settings.params.supertrendPeriod}/${settings.params.supertrendMult}", color = chartTextMuted, fontSize = if (compact) 9.sp else 10.sp, maxLines = 1)
                     }
                     if (compareSeries != null) {
                         Text(
                             text = "vs ${compareSeries.symbol} ×",
                             color = DvColors.OrangeFast,
-                            fontSize = 10.sp,
+                            fontSize = if (compact) 9.sp else 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
@@ -2039,7 +2063,6 @@ fun ChartCanvas(
                         )
                     }
                 }
-            }
             }
         }
 
@@ -2141,19 +2164,18 @@ fun ChartCanvas(
             )
         }
 
-        // Minimal bottom-left Reset pill only when panned/zoomed away (double-tap price axis resets Y auto-scale!)
-        val showReset = abs(rightMarginBars - 4.5f) > 1.0f || abs(barWidthPx - defaultBarWidthPx) > 2f
+        // Compact Reset button tucked in top-right headroom clear of candles and volume (double-tap price axis resets Y auto-scale!)
+        val showReset = abs(rightMarginBars - 4.5f) > 1.5f || abs(barWidthPx - defaultBarWidthPx) > 3.5f
         if (showReset) {
-            val actionBottomPadding = with(density) { (rsiHeightPx + timeAxisHeightPx + 8f).toDp() }
             Text(
-                text = "Reset",
+                text = if (compact) "↺" else "↺ Reset",
                 color = chartTextSecondary,
-                fontSize = 10.sp,
+                fontSize = if (compact) 12.sp else 10.sp,
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 8.dp, bottom = actionBottomPadding)
+                    .align(Alignment.TopEnd)
+                    .padding(end = axisRightDp + 6.dp, top = 4.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(canvasBgColor.copy(alpha = 0.85f))
+                    .background(canvasBgColor.copy(alpha = 0.90f))
                     .border(1.dp, chartHairline, RoundedCornerShape(5.dp))
                     .clickable {
                         rightMarginBars = 4.5f
@@ -2163,7 +2185,7 @@ fun ChartCanvas(
                         crosshairIndex = -1
                         crosshairPrice = null
                     }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = if (compact) 6.dp else 7.dp, vertical = 2.dp),
             )
         }
     }

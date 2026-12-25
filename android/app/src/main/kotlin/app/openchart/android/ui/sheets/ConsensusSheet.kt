@@ -14,12 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,13 +31,13 @@ import androidx.compose.ui.unit.sp
 import app.openchart.android.data.IndicatorParams
 import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.ui.components.CompactToggle
+import app.openchart.android.ui.components.FlatSheet
 import app.openchart.android.ui.components.SettingsGearIcon
 import app.openchart.android.ui.components.SheetHeader
 import app.openchart.android.ui.components.SheetSectionLabel
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IndicatorsSheet(
     settings: IndicatorSettings,
@@ -54,30 +50,16 @@ fun IndicatorsSheet(
     onClearCompare: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var editingSection by remember { mutableStateOf<String?>(null) }
     var draftParams by remember(settings.params) { mutableStateOf(settings.params) }
     val p = settings.params
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 650.dp)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
+                .padding(bottom = 14.dp),
         ) {
             SheetHeader(title = "Indicators", onAction = onDismiss)
             Spacer(modifier = Modifier.height(10.dp))
@@ -86,6 +68,7 @@ fun IndicatorsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
             ) {
                 SheetSectionLabel("OVERLAYS")

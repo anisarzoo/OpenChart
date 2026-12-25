@@ -19,13 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +41,7 @@ import app.openchart.android.data.SearchHit
 import app.openchart.android.data.WatchlistEntry
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.CloseIcon
+import app.openchart.android.ui.components.FlatSheet
 import app.openchart.android.ui.components.SheetHeader
 import app.openchart.android.ui.components.StarIcon
 import app.openchart.android.ui.components.TickerLogo
@@ -64,7 +61,6 @@ private val SEARCH_FILTERS = listOf(
     "PREDICTIONS" to "Predictions",
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SymbolSearchSheet(
     title: String = "Search Markets",
@@ -83,27 +79,14 @@ fun SymbolSearchSheet(
 ) {
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val watchedKeys = watchlist.mapTo(HashSet()) { it.key }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = DvColors.BgSurface,
-        contentColor = DvColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = DvColors.TextMuted.copy(alpha = 0.45f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
-    ) {
+    FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 380.dp, max = 640.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .heightIn(min = 280.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
             SheetHeader(title = title, actionLabel = "Done", onAction = onDismiss)
             Spacer(modifier = Modifier.height(10.dp))
@@ -239,7 +222,7 @@ fun SymbolSearchSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 460.dp),
+                            .weight(1f, fill = false),
                     ) {
                         items(hits, key = { "${it.sourceSlug}:${it.fullSymbol}:${it.symbol}" }) { hit ->
                             val key = "${hit.sourceSlug}:${hit.fullSymbol.uppercase()}"
