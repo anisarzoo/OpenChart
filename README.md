@@ -28,11 +28,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/chart-dark.png" alt="Chart Dark Theme" width="19%" />
-  <img src="assets/screenshots/chart-light.png" alt="Chart Light Theme" width="19%" />
-  <img src="assets/screenshots/watchlist-dark.png" alt="Watchlist Dark Theme" width="19%" />
-  <img src="assets/screenshots/consensus-light.png" alt="16-Indicator Consensus" width="19%" />
-  <img src="assets/screenshots/chart-settings-dark.png" alt="Chart Settings Sheet" width="19%" />
+  <img src="assets/screenshots/chart-dark.png" alt="Chart Dark Theme" width="15%" />
+  <img src="assets/screenshots/chart-light.png" alt="Chart Light Theme" width="15%" />
+  <img src="assets/screenshots/watchlist-dark.png" alt="Watchlist Dark Theme" width="15%" />
+  <img src="assets/screenshots/drawings-dark.png" alt="Drawing Tools Sheet" width="15%" />
+  <img src="assets/screenshots/consensus-light.png" alt="16-Indicator Consensus" width="15%" />
+  <img src="assets/screenshots/profile-dark.png" alt="Profile & Settings" width="15%" />
 </p>
 
 ## Features
