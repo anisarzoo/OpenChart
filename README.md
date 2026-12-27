@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/anisarzoo/OpenChart/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/anisarzoo/OpenChart/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="LICENSE.md"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0--only-2f3644.svg" /></a>
   <img alt="Platform: Android" src="https://img.shields.io/badge/Platform-Android%20(arm64%20%7C%20x86__64)-2f3644.svg" />
   <img alt="Core: Rust JNI" src="https://img.shields.io/badge/Core-Rust%20JNI-2f3644.svg" />
@@ -105,14 +106,22 @@ cargo test --locked
 cargo test --locked --manifest-path android/rust/Cargo.toml
 ```
 
-## Contributing
+## Documentation & Contributing
 
-Bug reports, chart-engine improvements, venue adapters, and UI refinements are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and test commands.
+- [AGENTS.md](AGENTS.md) — rules & verification workflow for contributors and AI coding agents
+- [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) — colors, spacing, typography (`tnum`), `FlatSheet`, icons, and 120Hz Canvas rules
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module map, JNI boundary, split-view sync, caching, and invariants
+- [docs/RELEASING.md](docs/RELEASING.md) — version bumping (`versionCode`/`versionName`), signing, GitHub Releases, and Play Store notes
+- [CONTRIBUTING.md](CONTRIBUTING.md) — PR guidelines
+
+Bug reports, chart-engine improvements, venue adapters, and UI refinements are welcome!
 
 > Release signing keys (`*.keystore`, `*.jks`), local configs (`local.properties`), and compiled binaries (`*.apk`, `*.aab`, `*.so`) are excluded via `.gitignore`.
 
-## License & Attribution
+## License & Branding
 
 **GPL-3.0-only** — see [LICENSE.md](LICENSE.md).
 
 The Rust market data, venue adapters, and chart-axis crates under `crates/` originate from **[DegenView](https://github.com/degenview/degenview)** (GPL-3.0-only).
+
+While the source code is licensed under GPL-3.0, the **OpenChart** name, SVG logos, and screenshots are reserved by the project maintainer and are not licensed for misleading use or app-store impersonation.
