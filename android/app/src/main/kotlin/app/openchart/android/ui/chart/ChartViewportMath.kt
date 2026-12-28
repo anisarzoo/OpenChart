@@ -35,7 +35,12 @@ object ChartViewportMath {
         if (!zoomFactor.isFinite() || zoomFactor <= 0f || barWidthPx <= 0f || candleCount <= 0) {
             return barWidthPx to rightMarginBars
         }
-        val fitAllMin = safeCoerceIn(plotWidthPx / candleCount.coerceAtLeast(12), minBarWidthPx, defaultBarWidthPx)
+        val fitAllFloor = min(minBarWidthPx, 0.75f)
+        val fitAllMin = safeCoerceIn(
+            (plotWidthPx * 0.94f) / candleCount.coerceAtLeast(12),
+            fitAllFloor,
+            defaultBarWidthPx,
+        )
         val effectiveMin = min(minBarWidthPx, fitAllMin)
         val newW = safeCoerceIn(barWidthPx * zoomFactor, effectiveMin, maxBarWidthPx)
         if (abs(newW - barWidthPx) < 0.005f) return barWidthPx to rightMarginBars

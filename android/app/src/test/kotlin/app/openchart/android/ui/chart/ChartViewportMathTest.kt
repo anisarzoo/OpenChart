@@ -68,5 +68,25 @@ class ChartViewportMathTest {
         assertTrue(w.isFinite() && w > 0f)
         assertTrue(margin.isFinite())
     }
+
+    @Test
+    fun zoomBarsAroundFitsAll500BarsCleanly() {
+        // V2503 main plot width ~891px, default min was 2.dp (~5.25px -> capped at ~169 bars).
+        val plotWidth = 891f
+        val (w, margin) = ChartViewportMath.zoomBarsAround(
+            barWidthPx = 5.25f,
+            rightMarginBars = 4.5f,
+            zoomFactor = 0.1f,
+            focusX = plotWidth * 0.5f,
+            plotWidthPx = plotWidth,
+            candleCount = 500,
+            minBarWidthPx = 1.05f,
+            defaultBarWidthPx = 26.25f,
+            maxBarWidthPx = 147f,
+        )
+        val visibleBars = plotWidth / w
+        assertTrue("Expected >= 500 visible bars, got $visibleBars (w=$w)", visibleBars >= 500f)
+        assertTrue(margin.isFinite())
+    }
 }
 

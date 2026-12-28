@@ -480,12 +480,13 @@ fn fmt_price(v: f64) -> String {
     }
 }
 
-/// Order Block Detector matching LuxAlgo defaults (`swing_length = 5, bull = 3, bear = 3, mode = Wick`),
-/// refined with displacement check, last-opposing-candle origin selection, touch count, and volume strength.
+/// Volume-pivot Order Block detector using a rolling `swing_length` structure state,
+/// `hl2` zone bounds, and `Wick` vs `Close` mitigation.
+/// Default parameters: `swing_length = 5, bull_limit = 3, bear_limit = 3, mode = Wick`.
 #[allow(clippy::too_many_arguments)]
 pub fn detect_order_blocks(
     candles: &[Kline],
-    atr14: &[Option<f64>],
+    _atr14: &[Option<f64>],
     swing_length: usize,
     bull_limit: usize,
     bear_limit: usize,
@@ -493,8 +494,8 @@ pub fn detect_order_blocks(
     show_mitigated: bool,
 ) -> OrderBlockSet {
     let n = candles.len();
-    let mode = if use_body { "Body" } else { "Wick" };
-    if n < swing_length * 2 + 2 {
+    let mode = if use_body { "Close" } else { "Wick" };
+    if swing_length == 0 || n < swing_length * 2 + 1 {
         return OrderBlockSet {
             swing_length,
             bull_limit,
@@ -508,158 +509,40 @@ pub fn detect_order_blocks(
     let vols: Vec<f64> = candles.iter().map(|c| c.volume.max(0.0)).collect();
     let vol_sma20 = sma(&vols, 20);
 
-    let mut last_swing_high: Option<(usize, f64)> = None;
-    let mut last_swing_low: Option<(usize, f64)> = None;
-    let mut high_crossed = false;
-    let mut low_crossed = false;
-
+    // Structure state: 0 = bearish regime (high[len] > upper), 1 = bullish (low[len] < lower).
+    let mut os: i8 = 0;
     let mut all_bull: Vec<OrderBlockBox> = Vec::new();
     let mut all_bear: Vec<OrderBlockBox> = Vec::new();
 
-    for i in (swing_length * 2)..n {
+    for i in swing_length..n {
         let p = i - swing_length;
-        let window_start = p - swing_length;
-        let window_end = i;
-
-        let p_high = candles[p].high;
-        let is_pivot_high = (window_start..=window_end)
-            .filter(|&k| k != p)
-            .all(|k| candles[k].high < p_high);
-        if is_pivot_high {
-            last_swing_high = Some((p, p_high));
-            high_crossed = false;
-        }
-
-        let p_low = candles[p].low;
-        let is_pivot_low = (window_start..=window_end)
-            .filter(|&k| k != p)
-            .all(|k| candles[k].low > p_low);
-        if is_pivot_low {
-            last_swing_low = Some((p, p_low));
-            low_crossed = false;
-        }
-
-        let close = candles[i].close;
-        let bar_range = (candles[i].high - candles[i].low).abs();
-        let has_displacement = atr14
-            .get(i)
-            .and_then(|v| *v)
-            .map_or(true, |a| a <= 1e-12 || bar_range >= a * 0.50);
-
-        if let Some((pivot_idx, level)) = last_swing_high {
-            if !high_crossed && close > level && has_displacement {
-                high_crossed = true;
-                // Prefer last bearish (opposing) candle before the break; fallback to lowest low in leg.
-                let opposing_idx = (pivot_idx..i)
-                    .rev()
-                    .find(|&k| candles[k].close < candles[k].open);
-                let ob_idx = opposing_idx.unwrap_or_else(|| {
-                    let mut best = pivot_idx;
-                    let mut min_val = f64::INFINITY;
-                    for k in pivot_idx..i {
-                        let metric = if use_body {
-                            candles[k].open.min(candles[k].close)
-                        } else {
-                            candles[k].low
-                        };
-                        if metric <= min_val {
-                            min_val = metric;
-                            best = k;
-                        }
-                    }
-                    best
-                });
-                let ob_candle = &candles[ob_idx];
-                let (bottom, top) = if use_body {
-                    (
-                        ob_candle.open.min(ob_candle.close),
-                        ob_candle.open.max(ob_candle.close),
-                    )
-                } else {
-                    (ob_candle.low, ob_candle.high)
-                };
-                if top > bottom {
-                    let avg_vol = vol_sma20.get(ob_idx).and_then(|v| *v).unwrap_or(0.0);
-                    let strength = if avg_vol > 1e-9 {
-                        (ob_candle.volume.max(0.0) / avg_vol).clamp(0.1, 10.0)
-                    } else {
-                        1.0
-                    };
-                    all_bull.push(OrderBlockBox {
-                        bullish: true,
-                        start_idx: ob_idx,
-                        end_idx: n - 1,
-                        top,
-                        bottom,
-                        avg: 0.5 * (top + bottom),
-                        mitigated: false,
-                        volume: ob_candle.volume,
-                        touches: 0,
-                        strength,
-                    });
-                }
+        // upper / lower over the `swing_length` bars strictly after `p`: (p + 1)..=i
+        let mut upper = f64::NEG_INFINITY;
+        let mut lower = f64::INFINITY;
+        for c in &candles[(p + 1)..=i] {
+            if c.high > upper {
+                upper = c.high;
+            }
+            if c.low < lower {
+                lower = c.low;
             }
         }
-
-        if let Some((pivot_idx, level)) = last_swing_low {
-            if !low_crossed && close < level && has_displacement {
-                low_crossed = true;
-                // Prefer last bullish (opposing) candle before the break; fallback to highest high in leg.
-                let opposing_idx = (pivot_idx..i)
-                    .rev()
-                    .find(|&k| candles[k].close > candles[k].open);
-                let ob_idx = opposing_idx.unwrap_or_else(|| {
-                    let mut best = pivot_idx;
-                    let mut max_val = f64::NEG_INFINITY;
-                    for k in pivot_idx..i {
-                        let metric = if use_body {
-                            candles[k].open.max(candles[k].close)
-                        } else {
-                            candles[k].high
-                        };
-                        if metric >= max_val {
-                            max_val = metric;
-                            best = k;
-                        }
-                    }
-                    best
-                });
-                let ob_candle = &candles[ob_idx];
-                let (bottom, top) = if use_body {
-                    (
-                        ob_candle.open.min(ob_candle.close),
-                        ob_candle.open.max(ob_candle.close),
-                    )
-                } else {
-                    (ob_candle.low, ob_candle.high)
-                };
-                if top > bottom {
-                    let avg_vol = vol_sma20.get(ob_idx).and_then(|v| *v).unwrap_or(0.0);
-                    let strength = if avg_vol > 1e-9 {
-                        (ob_candle.volume.max(0.0) / avg_vol).clamp(0.1, 10.0)
-                    } else {
-                        1.0
-                    };
-                    all_bear.push(OrderBlockBox {
-                        bullish: false,
-                        start_idx: ob_idx,
-                        end_idx: n - 1,
-                        top,
-                        bottom,
-                        avg: 0.5 * (top + bottom),
-                        mitigated: false,
-                        volume: ob_candle.volume,
-                        touches: 0,
-                        strength,
-                    });
-                }
-            }
+        if candles[p].high > upper {
+            os = 0;
+        } else if candles[p].low < lower {
+            os = 1;
         }
 
-        // Check touches and mitigation on bars after creation.
+        // First mitigate & count touches on existing unmitigated OBs using bar `i`.
+        // Wick mode checks candle low/high; Close mode checks candle close.
         for ob in &mut all_bull {
             if !ob.mitigated && i > ob.start_idx {
-                if candles[i].close < ob.bottom {
+                let breached = if use_body {
+                    candles[i].close < ob.bottom
+                } else {
+                    candles[i].low < ob.bottom
+                };
+                if breached {
                     ob.mitigated = true;
                     ob.end_idx = i;
                 } else if i > ob.start_idx + 1 && candles[i].low <= ob.top && candles[i].high >= ob.bottom {
@@ -669,11 +552,66 @@ pub fn detect_order_blocks(
         }
         for ob in &mut all_bear {
             if !ob.mitigated && i > ob.start_idx {
-                if candles[i].close > ob.top {
+                let breached = if use_body {
+                    candles[i].close > ob.top
+                } else {
+                    candles[i].high > ob.top
+                };
+                if breached {
                     ob.mitigated = true;
                     ob.end_idx = i;
                 } else if i > ob.start_idx + 1 && candles[i].high >= ob.bottom && candles[i].low <= ob.top {
                     ob.touches = ob.touches.saturating_add(1);
+                }
+            }
+        }
+
+        // Volume pivot high at `p` requires `swing_length` bars on both sides: (p - len)..=i.
+        if i >= swing_length * 2 {
+            let pv = vols[p];
+            if pv > 0.0 {
+                let win_start = p - swing_length;
+                let is_vol_pivot = (win_start..=i)
+                    .filter(|&k| k != p)
+                    .all(|k| vols[k] < pv);
+                if is_vol_pivot {
+                    let ob_candle = &candles[p];
+                    let hl2 = 0.5 * (ob_candle.high + ob_candle.low);
+                    let avg_vol = vol_sma20.get(p).and_then(|v| *v).unwrap_or(0.0);
+                    let strength = if avg_vol > 1e-9 {
+                        (pv / avg_vol).clamp(0.1, 10.0)
+                    } else {
+                        1.0
+                    };
+                    if os == 1 && hl2 > ob_candle.low {
+                        let ob = OrderBlockBox {
+                            bullish: true,
+                            start_idx: p,
+                            end_idx: n - 1,
+                            top: hl2,
+                            bottom: ob_candle.low,
+                            avg: 0.5 * (hl2 + ob_candle.low),
+                            mitigated: false,
+                            volume: ob_candle.volume,
+                            touches: 0,
+                            strength,
+                        };
+                        all_bull.push(ob);
+                    } else if os == 0 && ob_candle.high > hl2 {
+                        let ob = OrderBlockBox {
+                            bullish: false,
+                            start_idx: p,
+                            end_idx: n - 1,
+                            top: ob_candle.high,
+                            bottom: hl2,
+                            avg: 0.5 * (ob_candle.high + hl2),
+                            mitigated: false,
+                            volume: ob_candle.volume,
+                            touches: 0,
+                            strength,
+                        };
+                        all_bear.push(ob);
+                    }
                 }
             }
         }
@@ -1194,8 +1132,49 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
         }
     }
 
-    patterns.truncate(4);
-    patterns
+    // Deduplicate overlapping patterns so multiple labels don't stack in the same choppy range.
+    // Priority: H&S / Inv H&S > Triangle / Wedge > Double Top / Bottom > Flag.
+    let pattern_priority = |name: &str| -> u8 {
+        match name {
+            "Head & Shoulders" | "Inv H&S" => 4,
+            "Asc Triangle" | "Desc Triangle" | "Sym Triangle" | "Falling Wedge" | "Rising Wedge" => 3,
+            "Double Top" | "Double Bottom" => 2,
+            _ => 1,
+        }
+    };
+    let pattern_span = |p: &ChartPattern| -> (usize, usize) {
+        let mut lo = p.anchor_idx;
+        let mut hi = p.anchor_idx;
+        for s in &p.segments {
+            lo = lo.min(s.from_idx).min(s.to_idx);
+            hi = hi.max(s.from_idx).max(s.to_idx);
+        }
+        (lo, hi)
+    };
+    patterns.sort_by(|a, b| {
+        pattern_priority(b.name)
+            .cmp(&pattern_priority(a.name))
+            .then_with(|| b.confirmed.cmp(&a.confirmed))
+            .then_with(|| b.anchor_idx.cmp(&a.anchor_idx))
+    });
+    let mut deduped: Vec<ChartPattern> = Vec::new();
+    for pat in patterns {
+        let (s1, e1) = pattern_span(&pat);
+        let len1 = (e1.saturating_sub(s1)).max(1);
+        let overlaps = deduped.iter().any(|existing| {
+            let (s2, e2) = pattern_span(existing);
+            let len2 = (e2.saturating_sub(s2)).max(1);
+            let inter = e1.min(e2).saturating_sub(s1.max(s2));
+            inter * 2 >= len1.min(len2)
+        });
+        if !overlaps {
+            deduped.push(pat);
+            if deduped.len() >= 3 {
+                break;
+            }
+        }
+    }
+    deduped
 }
 
 fn compute_consensus_16(
@@ -1316,13 +1295,13 @@ fn compute_consensus_16(
         tally_w(bb_vote[i], rev_w, &mut buy, &mut sell, &mut vol_b, &mut vol_s);
         tally_w(kc_vote[i], 1, &mut buy, &mut sell, &mut vol_b, &mut vol_s);
 
-        // 9. RSI(14) — ignored in pure Trend mode so strong rallies don't fight themselves.
+        // 9. RSI(14) — classic 30/70 extremes; ignored in pure Trend mode so rallies don't fight themselves.
         let v_rsi = if params.consensus_mode == "trend" {
             0
         } else {
             match rsi14[i] {
-                Some(r) if r <= 38.0 => 1,
-                Some(r) if r >= 62.0 => -1,
+                Some(r) if r <= 30.0 => 1,
+                Some(r) if r >= 70.0 => -1,
                 _ => 0,
             }
         };
@@ -1517,10 +1496,14 @@ fn compute_consensus_16(
         ConsensusCell {
             name: "RSI(14)".to_owned(),
             category: "Momentum",
-            vote: match rsi14[last] {
-                Some(r) if r <= 38.0 => 1,
-                Some(r) if r >= 62.0 => -1,
-                _ => 0,
+            vote: if params.consensus_mode == "trend" {
+                0
+            } else {
+                match rsi14[last] {
+                    Some(r) if r <= 30.0 => 1,
+                    Some(r) if r >= 70.0 => -1,
+                    _ => 0,
+                }
             },
             detail: rsi14[last].map_or("-".into(), |r| format!("{r:.1}")),
         },
@@ -1551,7 +1534,7 @@ fn compute_consensus_16(
         ConsensusCell {
             name: "MFI(14)".to_owned(),
             category: "Volume",
-            vote: if has_volume { mfi_vote[last] } else { 0 },
+            vote: if has_volume && params.consensus_mode != "trend" { mfi_vote[last] } else { 0 },
             detail: if has_volume { "14" } else { "No Vol" }.to_owned(),
         },
         ConsensusCell {
@@ -1689,21 +1672,27 @@ fn midpoint(candles: &[Kline], idx: usize, len: usize) -> Option<f64> {
 }
 
 fn compute_ichimoku_votes(candles: &[Kline]) -> Vec<i8> {
+    // Standard TradingView Ichimoku (9, 26, 52, displacement = 26):
+    // the cloud plotted over bar `i` is Senkou A/B computed `displacement - 1 = 25` bars earlier.
+    const DISPLACEMENT_OFFSET: usize = 25;
     let n = candles.len();
     let mut out = vec![0_i8; n];
-    for i in 0..n {
-        if let (Some(tenkan), Some(kijun), Some(senkou_b)) = (
+    for i in DISPLACEMENT_OFFSET..n {
+        let lead_idx = i - DISPLACEMENT_OFFSET;
+        if let (Some(tenkan_now), Some(kijun_now), Some(tenkan_lead), Some(kijun_lead), Some(senkou_b)) = (
             midpoint(candles, i, 9),
             midpoint(candles, i, 26),
-            midpoint(candles, i, 52),
+            midpoint(candles, lead_idx, 9),
+            midpoint(candles, lead_idx, 26),
+            midpoint(candles, lead_idx, 52),
         ) {
-            let senkou_a = 0.5 * (tenkan + kijun);
+            let senkou_a = 0.5 * (tenkan_lead + kijun_lead);
             let cloud_top = senkou_a.max(senkou_b);
             let cloud_bot = senkou_a.min(senkou_b);
             let close = candles[i].close;
-            out[i] = if close > cloud_top && tenkan > kijun {
+            out[i] = if close > cloud_top && tenkan_now > kijun_now {
                 1
-            } else if close < cloud_bot && tenkan < kijun {
+            } else if close < cloud_bot && tenkan_now < kijun_now {
                 -1
             } else {
                 0
@@ -1953,9 +1942,9 @@ fn compute_volume_votes(candles: &[Kline]) -> (Vec<i8>, Vec<i8>, Vec<i8>, bool) 
         }
         if pos + neg > 1e-9 {
             let mfi = 100.0 - (100.0 / (1.0 + pos / neg.max(1e-9)));
-            mfi_v[i] = if mfi <= 35.0 {
+            mfi_v[i] = if mfi <= 20.0 {
                 1
-            } else if mfi >= 65.0 {
+            } else if mfi >= 80.0 {
                 -1
             } else {
                 0
@@ -2078,6 +2067,57 @@ mod tests {
         assert_eq!(bundle.consensus.cells[0].name, "EMA9/21");
         assert_eq!(bundle.consensus.cells[1].name, "EMA21/100");
         assert!(bundle.consensus.buy_votes > bundle.consensus.sell_votes);
+        assert_eq!(bundle.consensus.cells[8].vote, 0, "RSI must stay neutral in Trend mode");
+        assert_eq!(bundle.consensus.cells[13].vote, 0, "MFI must stay neutral in Trend mode");
+    }
+
+    #[test]
+    fn volume_pivot_order_blocks_use_hl2_and_wick_vs_close_mitigation() {
+        let mut candles = Vec::new();
+        for i in 0..25 {
+            let base = 10.0 + if i < 10 { (10 - i) as f64 * 0.1 } else { 0.0 };
+            let (open, high, low, close, volume) = match i {
+                // Volume pivot bar at p=10: high <= 10.3 (not breaking upper), low 9.0 < 9.5 -> os = 1 (bullish OB).
+                10 => (10.0, 10.1, 9.0, 9.8, 9999.0),
+                11..=15 => (10.0, 10.3, 9.5, 10.1, 100.0),
+                // Bar 17 wicks below OB bottom (9.0) but closes above (9.3): mitigates in Wick mode only.
+                17 => (9.6, 9.8, 8.8, 9.3, 100.0),
+                _ => (base, base + 0.3, base - 0.2, base + 0.1, 100.0),
+            };
+            candles.push(Kline {
+                open_time: 1_700_000_000_000 + (i as i64) * 3_600_000,
+                close_time: 1_700_000_000_000 + (i as i64 + 1) * 3_600_000 - 1,
+                open,
+                high,
+                low,
+                close,
+                volume,
+            });
+        }
+        let atr14 = atr(&candles, 14);
+        let wick = detect_order_blocks(&candles, &atr14, 5, 3, 3, false, false);
+        assert_eq!(wick.mode, "Wick");
+        assert!(wick.bullish.is_empty(), "wick below 9.0 must mitigate bullish OB in Wick mode");
+
+        let close_mode = detect_order_blocks(&candles, &atr14, 5, 3, 3, true, false);
+        assert_eq!(close_mode.mode, "Close");
+        assert_eq!(close_mode.bullish.len(), 1, "wick below 9.0 must NOT mitigate in Close mode");
+        let ob = &close_mode.bullish[0];
+        assert_eq!(ob.start_idx, 10);
+        assert!((ob.bottom - 9.0).abs() < 1e-9);
+        assert!((ob.top - 9.55).abs() < 1e-9, "bullish OB top must equal hl2=(10.1+9.0)/2");
+    }
+
+    #[test]
+    fn ichimoku_uses_26_bar_shifted_cloud_warmup() {
+        let short = synthetic_trend(60, 100.0, 0.5, true);
+        let votes = compute_ichimoku_votes(&short);
+        assert!(votes.iter().all(|&v| v == 0), "shifted cloud needs >= 77 bars");
+
+        let long = synthetic_trend(120, 100.0, 0.5, true);
+        let long_votes = compute_ichimoku_votes(&long);
+        assert_eq!(long_votes[75], 0);
+        assert_eq!(*long_votes.last().unwrap(), 1);
     }
 }
 

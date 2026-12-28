@@ -83,7 +83,7 @@ fun IndicatorsSheet(
                 SheetSectionLabel("OVERLAYS")
 
                 ToggleRow(
-                    title = "Order Blocks (${p.obSwingLength}·${p.obBullLimit}·${p.obBearLimit} ${if (p.obUseBody) "Body" else "Wick"})",
+                    title = "Order Blocks (${p.obSwingLength}·${p.obBullLimit}·${p.obBearLimit} ${if (p.obUseBody) "Close" else "Wick"})",
                     subtitle = "Supply & demand zones",
                     checked = settings.showOrderBlocks,
                     onGearClick = { editingSection = if (editingSection == "ob") null else "ob" },
@@ -114,7 +114,7 @@ fun IndicatorsSheet(
                                 .padding(3.dp),
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            listOf(false to "Wick", true to "Body").forEach { (useBody, lbl) ->
+                            listOf(false to "Wick", true to "Close").forEach { (useBody, lbl) ->
                                 val sel = draftParams.obUseBody == useBody
                                 Box(
                                     modifier = Modifier

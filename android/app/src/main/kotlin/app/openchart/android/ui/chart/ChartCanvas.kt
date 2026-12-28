@@ -93,6 +93,7 @@ import app.openchart.android.ui.theme.OpenChartMono
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
@@ -169,7 +170,7 @@ fun ChartCanvas(
     var flingJob by remember { mutableStateOf<Job?>(null) }
     val velocityTracker = remember { VelocityTracker() }
     val defaultBarWidthPx = with(density) { 10.dp.toPx() }
-    val minBarWidthPx = with(density) { 2.dp.toPx() }
+    val minBarWidthPx = with(density) { 0.4.dp.toPx().coerceAtLeast(1.0f) }
     val maxBarWidthPx = with(density) { 56.dp.toPx() }
     val axisRightDp = 72.dp
     val timeAxisDp = 26.dp
@@ -185,6 +186,7 @@ fun ChartCanvas(
     var yDragging by remember { mutableStateOf(false) }
     var crosshairIndex by remember { mutableIntStateOf(-1) }
     var crosshairPrice by remember { mutableStateOf<Double?>(null) }
+    var crosshairPinned by remember { mutableStateOf(false) }
     var showCrosshairPlusMenu by remember { mutableStateOf(false) }
     var draggingRsiFrac by remember { mutableStateOf<Float?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -220,6 +222,7 @@ fun ChartCanvas(
         manualBottomPrice = 0.0
         crosshairIndex = -1
         crosshairPrice = null
+        crosshairPinned = false
         showCrosshairPlusMenu = false
         liveDraftPoint = null
         liveDragAnchorStart = null
@@ -242,6 +245,7 @@ fun ChartCanvas(
             if (crosshairIndex >= 0) curOnCrosshairTimeChanged(null)
             crosshairIndex = -1
             crosshairPrice = null
+            crosshairPinned = false
             showCrosshairPlusMenu = false
         }
     }
@@ -464,6 +468,7 @@ fun ChartCanvas(
             if (crosshairIndex >= 0) curOnCrosshairTimeChanged(null)
             crosshairIndex = -1
             crosshairPrice = null
+            crosshairPinned = false
             showCrosshairPlusMenu = false
         }
     }
@@ -718,7 +723,7 @@ fun ChartCanvas(
                     }
                 }
 
-                // 4. Order Block Detector Boxes (LuxAlgo + displacement, touch badge, optional dimmed mitigated zones)
+                // 4. Order Block Detector Boxes (volume-pivot zones, touch badge, optional dimmed mitigated zones)
                 if (settings.showOrderBlocks) {
                     val obPaint = scratch.obTagPaint.apply {
                         textSize = with(density) { (if (compact) 9.0f else 9.5f).sp.toPx() }
@@ -944,7 +949,7 @@ fun ChartCanvas(
                     ChartType.CANDLES, ChartType.HOLLOW, ChartType.HEIKIN_ASHI -> {
                         val drawCandles = if (effectiveType == ChartType.HEIKIN_ASHI) heikinAshiCandles else candles
                         val wickW = (barWidthPx * 0.14f).coerceIn(1.0f, 2.8f)
-                        val bodyW = (barWidthPx * 0.68f).coerceAtLeast(1.5f)
+                        val bodyW = (barWidthPx * 0.68f).coerceAtLeast(1.0f)
                         for (i in firstVisibleIdx..lastVisibleIdx) {
                             val c = drawCandles[i]
                             val cx = barCenterX(i)
@@ -1558,6 +1563,7 @@ fun ChartCanvas(
 
                         var movedPastSlop = false
                         var isCrosshairScrub = curCrosshairLocked
+                        var startedCrosshairScrubThisGesture = false
                         var isMultiTouch = false
                         var alertDragHapticFired = false
                         var lastCrosshairSnapOffset: Offset? = null
@@ -1635,7 +1641,37 @@ fun ChartCanvas(
                         }
 
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val canTriggerLongPress = !movedPastSlop &&
+                                !isCrosshairScrub &&
+                                !isMultiTouch &&
+                                !isFreehand &&
+                                !isPlacingShape &&
+                                dragHandle == null &&
+                                dragAlert == null &&
+                                dragBodyId == null &&
+                                !isEraser
+                            val event = if (canTriggerLongPress) {
+                                val remaining = (longPressMs - (System.currentTimeMillis() - downTime)).coerceAtLeast(1L)
+                                withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                            } else {
+                                awaitPointerEvent()
+                            }
+                            if (event == null) {
+                                // Long-press fired while finger stayed completely still: lock TradingView-style crosshair immediately.
+                                isCrosshairScrub = true
+                                startedCrosshairScrubThisGesture = true
+                                crosshairPinned = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val snap = resolveSnap(downPos, applyMagnet = prefs.magnetMode != MagnetMode.OFF)
+                                lastCrosshairSnapOffset = snap.snappedOffset
+                                val leftF = currentLeftF()
+                                val idx = floor(((downPos.x - barWidthPx * 0.5f) / barWidthPx) + leftF + 0.5f).toInt().coerceIn(0, curCandleCount - 1)
+                                crosshairIndex = idx
+                                crosshairPrice = snap.point.price
+                                curOnCrosshairTimeChanged(curCandles.getOrNull(idx)?.openTime)
+                                showCrosshairPlusMenu = false
+                                continue
+                            }
                             val activeChanges = event.changes.filter { it.pressed }
                             if (activeChanges.isEmpty()) {
                                 val upTime = System.currentTimeMillis()
@@ -1718,6 +1754,10 @@ fun ChartCanvas(
                                     dragBodyId != null && movedPastSlop -> {
                                         latestEditedPoints?.let { onUpdateDrawingLive(dragBodyId, it, true) }
                                     }
+                                    startedCrosshairScrubThisGesture -> {
+                                        // TradingView-style: leave crosshair pinned on finger-lift until user taps elsewhere.
+                                        crosshairPinned = true
+                                    }
                                     !movedPastSlop && !isMultiTouch -> {
                                         if (isEraser && !prefs.hideAllDrawings) {
                                             val eraseHit = DrawingGeometry.hitTest(
@@ -1732,11 +1772,6 @@ fun ChartCanvas(
                                                 strokeRadiusPx = strokeRadiusPx,
                                             )
                                             eraseHit?.let { onEraseDrawing(it.drawingId) }
-                                        } else if (isCrosshairScrub && !curCrosshairLocked) {
-                                            crosshairIndex = -1
-                                            crosshairPrice = null
-                                            curOnCrosshairTimeChanged(null)
-                                            showCrosshairPlusMenu = false
                                         } else if (measurePoints != null) {
                                             measurePoints = null
                                         } else if (hitAtDown != null) {
@@ -1744,9 +1779,19 @@ fun ChartCanvas(
                                             onSelectDrawing(hitAtDown.drawingId)
                                             crosshairIndex = -1
                                             crosshairPrice = null
+                                            crosshairPinned = false
                                             curOnCrosshairTimeChanged(null)
+                                            showCrosshairPlusMenu = false
                                         } else if (curSelectedId != null) {
                                             onSelectDrawing(null)
+                                        } else if (!curCrosshairLocked && (crosshairPinned || crosshairIndex >= 0)) {
+                                            // Single tap anywhere dismisses the pinned crosshair.
+                                            crosshairPinned = false
+                                            crosshairIndex = -1
+                                            crosshairPrice = null
+                                            curOnCrosshairTimeChanged(null)
+                                            showCrosshairPlusMenu = false
+                                            lastTapUpTime = 0L
                                         } else if (!curCrosshairLocked && upTime - lastTapUpTime < 280L) {
                                             cancelFling()
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1755,6 +1800,7 @@ fun ChartCanvas(
                                             yAutoScale = true
                                             crosshairIndex = -1
                                             crosshairPrice = null
+                                            crosshairPinned = false
                                             curOnCrosshairTimeChanged(null)
                                             lastTapUpTime = 0L
                                         } else {
@@ -1767,22 +1813,11 @@ fun ChartCanvas(
                                                 crosshairPrice = snap.point.price
                                                 curOnCrosshairTimeChanged(curCandles.getOrNull(idx)?.openTime)
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            } else if (!curCrosshairLocked && crosshairIndex >= 0) {
-                                                crosshairIndex = -1
-                                                crosshairPrice = null
-                                                curOnCrosshairTimeChanged(null)
-                                                showCrosshairPlusMenu = false
                                             }
                                             lastTapUpTime = upTime
                                         }
                                     }
-                                    isCrosshairScrub && !curCrosshairLocked -> {
-                                        crosshairIndex = -1
-                                        crosshairPrice = null
-                                        curOnCrosshairTimeChanged(null)
-                                        showCrosshairPlusMenu = false
-                                    }
-                                    movedPastSlop && !isMultiTouch && !isCrosshairScrub && !isFreehand && !isPlacingShape && dragHandle == null -> {
+                                    movedPastSlop && !isMultiTouch && !isCrosshairScrub && !isFreehand && !isPlacingShape -> {
                                         val minFlingVx = with(density) { 120.dp.toPx() }
                                         val maxFlingVx = with(density) { 6000.dp.toPx() }
                                         val rawVx = velocityTracker.calculateVelocity().x
@@ -1815,6 +1850,7 @@ fun ChartCanvas(
                                 cancelFling()
                                 isMultiTouch = true
                                 isCrosshairScrub = false
+                                startedCrosshairScrubThisGesture = false
                                 liveDraftPoint = null
                                 liveDragAnchorStart = null
                                 liveSnapOffset = null
@@ -1916,6 +1952,10 @@ fun ChartCanvas(
                                     else -> {
                                         if (!movedPastSlop && !isCrosshairScrub && !isMultiTouch && elapsed >= longPressMs && distFromDown < touchSlop && !isEraser) {
                                             isCrosshairScrub = true
+                                            startedCrosshairScrubThisGesture = true
+                                            crosshairPinned = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            showCrosshairPlusMenu = false
                                         }
                                         val delta = change.position - change.previousPosition
                                         if (isCrosshairScrub) {
@@ -2217,7 +2257,7 @@ fun ChartCanvas(
                     if (!settings.collapseChartLegend) {
                         if (settings.showOrderBlocks) {
                             Text(
-                                text = if (compact) "OB ${settings.params.obSwingLength}" else "OB ${settings.params.obSwingLength}·${settings.params.obBullLimit}·${settings.params.obBearLimit} ${if (settings.params.obUseBody) "Body" else "Wick"}",
+                                text = if (compact) "OB ${settings.params.obSwingLength}" else "OB ${settings.params.obSwingLength}·${settings.params.obBullLimit}·${settings.params.obBearLimit} ${if (settings.params.obUseBody) "Close" else "Wick"}",
                                 color = chartTextSecondary,
                                 style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
                                 maxLines = 1,
@@ -2375,6 +2415,8 @@ fun ChartCanvas(
                         if (crosshairIndex >= 0) curOnCrosshairTimeChanged(null)
                         crosshairIndex = -1
                         crosshairPrice = null
+                        crosshairPinned = false
+                        showCrosshairPlusMenu = false
                     }
                     .padding(end = 6.dp, top = 4.dp),
                 contentAlignment = Alignment.TopEnd,
