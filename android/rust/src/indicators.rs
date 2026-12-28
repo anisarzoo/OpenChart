@@ -1003,14 +1003,13 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
                     && h_end <= win_hi + pad
                     && l_end >= win_lo - pad
                 {
-                    let mid = 0.5 * (h_end + l_end);
                     let last_close = candles[end_idx].close;
                     let confirmed = last_close > h_end || last_close < l_end;
                     patterns.push(ChartPattern {
                         name,
                         bias,
                         anchor_idx: end_idx,
-                        anchor_price: mid,
+                        anchor_price: if bias == "bullish" { l_end } else { h_end },
                         segments: vec![
                             PatternSegment {
                                 from_idx: h1_i,

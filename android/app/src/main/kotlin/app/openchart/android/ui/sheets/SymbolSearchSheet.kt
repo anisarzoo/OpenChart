@@ -25,6 +25,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +79,8 @@ fun SymbolSearchSheet(
     loading: Boolean,
     error: String? = null,
     watchlist: List<WatchlistEntry>,
+    allWatchlistItems: List<WatchlistEntry> = watchlist,
+    onSelectWatchlistEntry: ((WatchlistEntry) -> Unit)? = null,
     onQueryChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
     onRetry: () -> Unit = {},
@@ -88,6 +91,21 @@ fun SymbolSearchSheet(
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val watchedKeys = watchlist.mapTo(HashSet()) { it.key }
+    val matchingWatchlist = remember(allWatchlistItems, query, activeFilter) {
+        val q = query.trim().lowercase()
+        allWatchlistItems.filter { entry ->
+            val filterOk = activeFilter.equals("ALL", ignoreCase = true) ||
+                entry.sourceSlug.equals(activeFilter, ignoreCase = true) ||
+                (activeFilter.equals("STOCKS", ignoreCase = true) && entry.sourceSlug == "YAHOO") ||
+                (activeFilter.equals("PREDICTIONS", ignoreCase = true) && entry.sourceSlug in listOf("POLYMARKET", "KALSHI"))
+            val queryOk = q.isEmpty() ||
+                entry.symbol.lowercase().contains(q) ||
+                entry.shortName.lowercase().contains(q) ||
+                entry.subtitle.lowercase().contains(q) ||
+                entry.sourceName.lowercase().contains(q)
+            filterOk && queryOk
+        }.take(if (q.isEmpty()) 8 else 12)
+    }
 
     FlatSheet(onDismiss = onDismiss) {
         Column(
@@ -189,7 +207,7 @@ fun SymbolSearchSheet(
             }
 
             when {
-                loading && hits.isEmpty() -> {
+                loading && hits.isEmpty() && matchingWatchlist.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -203,7 +221,7 @@ fun SymbolSearchSheet(
                         )
                     }
                 }
-                error != null && hits.isEmpty() -> {
+                error != null && hits.isEmpty() && matchingWatchlist.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -236,7 +254,7 @@ fun SymbolSearchSheet(
                         }
                     }
                 }
-                hits.isEmpty() -> {
+                hits.isEmpty() && matchingWatchlist.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -257,6 +275,87 @@ fun SymbolSearchSheet(
                             .fillMaxWidth()
                             .weight(1f, fill = false),
                     ) {
+                        if (matchingWatchlist.isNotEmpty() && onSelectWatchlistEntry != null) {
+                            item(key = "_hdr_wl") {
+                                Text(
+                                    text = "WATCHLIST",
+                                    color = DvColors.TextMuted,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.6.sp,
+                                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 2.dp),
+                                )
+                            }
+                            items(matchingWatchlist, key = { "wl:${it.key}" }) { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clickable { onSelectWatchlistEntry(entry) }
+                                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        TickerLogo(sourceSlug = entry.sourceSlug, symbol = entry.symbol, size = 30.dp)
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                text = entry.shortName,
+                                                color = DvColors.TextPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = if (entry.subtitle.isNotBlank()) "${entry.subtitle} · ${entry.sourceName}" else entry.sourceName,
+                                                color = DvColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "Saved",
+                                        color = DvColors.TextMuted,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (hits.isNotEmpty() || loading) {
+                            item(key = "_hdr_markets") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp, bottom = 4.dp, start = 2.dp, end = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (query.isBlank()) "TRENDING" else "SEARCH RESULTS",
+                                        color = DvColors.TextMuted,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.6.sp,
+                                    )
+                                    if (loading) {
+                                        CircularProgressIndicator(
+                                            color = DvColors.TextSecondary,
+                                            strokeWidth = 1.6.dp,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(hits, key = { "${it.sourceSlug}:${it.fullSymbol}:${it.symbol}" }) { hit ->
                             val key = "${hit.sourceSlug}:${hit.fullSymbol.uppercase()}"
                             val isWatched = key in watchedKeys

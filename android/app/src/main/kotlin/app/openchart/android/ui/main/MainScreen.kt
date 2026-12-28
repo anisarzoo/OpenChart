@@ -384,6 +384,8 @@ fun MainScreen(
                                     onSelectMarket = { entry -> viewModel.selectMarket(entry.sourceSlug, entry.symbol) },
                                     onToggleFlag = viewModel::toggleEntryFlag,
                                     onMoveEntry = viewModel::moveEntryInList,
+                                    onMoveEntryToEdge = viewModel::moveEntryToEdge,
+                                    onMoveEntryToList = viewModel::moveEntryToList,
                                     onOpenPriceAlert = { entry, price ->
                                         alertDraft = AlertDraft(entry.sourceSlug, entry.symbol, price)
                                     },
@@ -537,6 +539,9 @@ fun MainScreen(
     }
 
     if (showSearchSheet) {
+        val allWatchlistItems = remember(state.lists) {
+            state.lists.flatMap { it.items }.distinctBy { it.key }
+        }
         val sheetTitle = when (searchMode) {
             "compare" -> "Compare Symbol"
             "secondary" -> "Second Chart Symbol"
@@ -550,6 +555,16 @@ fun MainScreen(
             loading = state.searchLoading,
             error = state.searchError,
             watchlist = activeWatchlistItems,
+            allWatchlistItems = allWatchlistItems,
+            onSelectWatchlistEntry = { entry ->
+                when (searchMode) {
+                    "compare" -> viewModel.setCompareMarket(entry.sourceSlug, entry.symbol)
+                    "secondary" -> viewModel.selectSecondaryMarket(entry.sourceSlug, entry.symbol)
+                    else -> viewModel.selectMarket(entry.sourceSlug, entry.symbol)
+                }
+                searchMode = "primary"
+                showSearchSheet = false
+            },
             onQueryChange = viewModel::updateSearchQuery,
             onFilterChange = viewModel::updateSearchFilter,
             onRetry = viewModel::retrySearch,

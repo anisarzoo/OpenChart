@@ -1576,8 +1576,11 @@ fun EntryActionsSheet(
     onToggleFlag: () -> Unit,
     onMoveUp: () -> Unit = {},
     onMoveDown: () -> Unit = {},
+    onMoveToTop: () -> Unit = {},
+    onMoveToBottom: () -> Unit = {},
     onOpenPriceAlert: () -> Unit = {},
     onAddToList: (targetListId: String) -> Unit,
+    onMoveToList: (targetListId: String) -> Unit = onAddToList,
     onRemoveFromCurrent: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1690,34 +1693,110 @@ fun EntryActionsSheet(
                         )
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable(enabled = canMoveUp) {
+                                onMoveToTop()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "⤒ Top",
+                            color = if (canMoveUp) DvColors.TextPrimary else DvColors.TextMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable(enabled = canMoveDown) {
+                                onMoveToBottom()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "⤓ Bottom",
+                            color = if (canMoveDown) DvColors.TextPrimary else DvColors.TextMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
 
             Text(
-                text = "Copy to List",
+                text = if (currentListId == "FLAGGED") "Add to List" else "Move or Copy to List",
                 color = DvColors.TextSecondary,
                 fontSize = 11.5.sp,
                 modifier = Modifier.padding(top = 4.dp),
             )
             allLists.filter { it.id != currentListId }.forEach { list ->
                 val alreadyIn = list.items.any { it.key == entry.key }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(DvColors.BgElevated)
-                        .clickable(enabled = !alreadyIn) {
-                            onAddToList(list.id)
-                            onDismiss()
-                        }
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = if (alreadyIn) "${list.name} (Added)" else "+ ${list.name}",
-                        color = if (alreadyIn) DvColors.TextMuted else DvColors.TextPrimary,
-                        fontSize = 13.sp,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgElevated)
+                            .clickable(enabled = !alreadyIn || currentListId != "FLAGGED") {
+                                if (currentListId == "FLAGGED") onAddToList(list.id) else onMoveToList(list.id)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            text = when {
+                                currentListId == "FLAGGED" && alreadyIn -> "${list.name} (Added)"
+                                currentListId == "FLAGGED" -> "+ ${list.name}"
+                                alreadyIn -> "Move to ${list.name} (already there)"
+                                else -> "Move to ${list.name}"
+                            },
+                            color = if (alreadyIn && currentListId == "FLAGGED") DvColors.TextMuted else DvColors.TextPrimary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (currentListId != "FLAGGED") {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(DvColors.BgElevated)
+                                .clickable(enabled = !alreadyIn) {
+                                    onAddToList(list.id)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (alreadyIn) "Added" else "Copy",
+                                color = if (alreadyIn) DvColors.TextMuted else DvColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
             }
 

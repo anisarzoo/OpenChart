@@ -315,57 +315,65 @@ pub(crate) fn search_symbols(source_filter: &str, query: &str) -> Result<Vec<Sea
     };
 
     let engine = Engine::global();
-    let mut results = Vec::new();
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = venues_to_ask
-            .iter()
-            .map(|&src| {
-                scope.spawn(move || {
-                    let venue = engine.venues.venue(src);
-                    if trimmed.is_empty() && venue.trending().is_some() {
-                        if let Ok(hits) = venue.trending().unwrap().fetch_trending(10) {
-                            if !hits.is_empty() {
-                                return hits;
-                            }
-                        }
+    let total = venues_to_ask.len();
+    let (tx, rx) = std::sync::mpsc::channel();
+    for (order, src) in venues_to_ask.into_iter().enumerate() {
+        let tx = tx.clone();
+        let q = effective_query.to_owned();
+        let is_empty_q = trimmed.is_empty();
+        std::thread::spawn(move || {
+            let venue = engine.venues.venue(src);
+            if is_empty_q && venue.trending().is_some() {
+                if let Ok(hits) = venue.trending().unwrap().fetch_trending(10) {
+                    if !hits.is_empty() {
+                        let _ = tx.send((order, hits));
+                        return;
                     }
-                    let mut hits = match venue.search().search_tickers(effective_query) {
-                        Ok(found) => settle_found(found, 15),
-                        Err(_) => settle_found(venue.search().known_tickers(effective_query), 10),
-                    };
-                    if hits.is_empty() && trimmed.is_empty() {
-                        hits = settle_found(venue.search().known_tickers(""), 10);
-                    }
-                    hits
-                })
-            })
-            .collect();
-        for h in handles {
-            if let Ok(hits) = h.join() {
-                results.extend(hits.into_iter().map(search_hit_to_dto));
+                }
             }
+            let mut hits = match venue.search().search_tickers(&q) {
+                Ok(found) => settle_found(found, 15),
+                Err(_) => settle_found(venue.search().known_tickers(&q), 10),
+            };
+            if hits.is_empty() && is_empty_q {
+                hits = settle_found(venue.search().known_tickers(""), 10);
+            }
+            let _ = tx.send((order, hits));
+        });
+    }
+    drop(tx);
+
+    // Return fast-responding venues within a strict deadline so one blocked ISP host never stalls search.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(3_200);
+    let mut batches: Vec<(usize, Vec<SearchHitDto>)> = Vec::with_capacity(total);
+    for _ in 0..total {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
         }
-    });
+        match rx.recv_timeout(remaining) {
+            Ok((order, hits)) => batches.push((order, hits.into_iter().map(search_hit_to_dto).collect())),
+            Err(_) => break,
+        }
+    }
+    batches.sort_by_key(|(order, _)| *order);
+    let mut results = Vec::new();
+    for (_, hits) in batches {
+        results.extend(hits);
+    }
 
     Ok(results)
 }
 
 pub(crate) fn fetch_trending(limit: usize) -> Result<Vec<SearchHitDto>, String> {
     let engine = Engine::global();
-    let mut out = Vec::new();
-    std::thread::scope(|scope| {
-        let h_binance = scope.spawn(|| {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tasks: Vec<(usize, Box<dyn FnOnce() -> Vec<SearchHitDto> + Send>)> = vec![
+        (0, Box::new(move || {
             let v = engine.venues.venue(DataSource::Binance);
-            v.search()
-                .search_tickers("BTC")
-                .map(|f| settle_found(f, 5))
-                .unwrap_or_default()
-        });
-        let h_cap = scope.spawn(|| {
-            let v = engine.venues.venue(DataSource::CryptoCap);
-            settle_found(v.search().known_tickers(""), 4)
-        });
-        let h_yahoo = scope.spawn(|| {
+            v.search().search_tickers("BTC").map(|f| settle_found(f, 5)).unwrap_or_default().into_iter().map(search_hit_to_dto).collect()
+        })),
+        (1, Box::new(move || {
             let v = engine.venues.venue(DataSource::Yahoo);
             let mut hits = settle_found(v.search().known_tickers(""), 4);
             if hits.is_empty() {
@@ -373,27 +381,46 @@ pub(crate) fn fetch_trending(limit: usize) -> Result<Vec<SearchHitDto>, String> 
                     hits = settle_found(f, 4);
                 }
             }
-            hits
-        });
-        let h_poly = scope.spawn(|| {
-            engine
-                .venues
-                .venue(DataSource::Polymarket)
-                .trending()
-                .and_then(|t| t.fetch_trending(5).ok())
-                .unwrap_or_default()
-        });
-        let h_oanda = scope.spawn(|| {
+            hits.into_iter().map(search_hit_to_dto).collect()
+        })),
+        (2, Box::new(move || {
+            let v = engine.venues.venue(DataSource::CryptoCap);
+            settle_found(v.search().known_tickers(""), 4).into_iter().map(search_hit_to_dto).collect()
+        })),
+        (3, Box::new(move || {
+            engine.venues.venue(DataSource::Polymarket).trending().and_then(|t| t.fetch_trending(5).ok()).unwrap_or_default().into_iter().map(search_hit_to_dto).collect()
+        })),
+        (4, Box::new(move || {
             let v = engine.venues.venue(DataSource::Oanda);
-            settle_found(v.search().known_tickers(""), 3)
+            settle_found(v.search().known_tickers(""), 3).into_iter().map(search_hit_to_dto).collect()
+        })),
+    ];
+    let total = tasks.len();
+    for (order, f) in tasks {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((order, f()));
         });
+    }
+    drop(tx);
 
-        for h in [h_binance, h_yahoo, h_cap, h_poly, h_oanda] {
-            if let Ok(hits) = h.join() {
-                out.extend(hits.into_iter().map(search_hit_to_dto));
-            }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(3_000);
+    let mut batches: Vec<(usize, Vec<SearchHitDto>)> = Vec::with_capacity(total);
+    for _ in 0..total {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
         }
-    });
+        match rx.recv_timeout(remaining) {
+            Ok(batch) => batches.push(batch),
+            Err(_) => break,
+        }
+    }
+    batches.sort_by_key(|(order, _)| *order);
+    let mut out = Vec::new();
+    for (_, hits) in batches {
+        out.extend(hits);
+    }
     out.truncate(limit);
     Ok(out)
 }

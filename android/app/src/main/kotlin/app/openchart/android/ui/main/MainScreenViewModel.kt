@@ -154,6 +154,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     private var secondaryLiveJob: Job? = null
     private var chartLoadSeq: Long = 0L
     private var secondaryLoadSeq: Long = 0L
+    private var searchSeq: Long = 0L
     private var lastWidgetRefreshMs: Long = 0L
 
     init {
@@ -613,6 +614,40 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         }
         store.saveLists(updated)
         _uiState.update { it.copy(lists = updated) }
+    }
+
+    fun moveEntryToEdge(entry: WatchlistEntry, listId: String, toTop: Boolean) {
+        val updated = _uiState.value.lists.map { list ->
+            if (list.id != listId) {
+                list
+            } else {
+                val idx = list.items.indexOfFirst { it.key == entry.key }
+                if (idx >= 0) {
+                    val mutable = list.items.toMutableList()
+                    val moved = mutable.removeAt(idx)
+                    if (toTop) mutable.add(0, moved) else mutable.add(moved)
+                    list.copy(items = mutable)
+                } else list
+            }
+        }
+        store.saveLists(updated)
+        _uiState.update { it.copy(lists = updated) }
+    }
+
+    fun moveEntryToList(entry: WatchlistEntry, fromListId: String, targetListId: String) {
+        if (fromListId == targetListId) return
+        val updated = _uiState.value.lists.map { list ->
+            when (list.id) {
+                fromListId -> list.copy(items = list.items.filterNot { it.key == entry.key })
+                targetListId -> if (list.items.none { it.key == entry.key }) {
+                    list.copy(items = listOf(entry) + list.items)
+                } else list
+                else -> list
+            }
+        }
+        store.saveLists(updated)
+        _uiState.update { it.copy(lists = updated) }
+        refreshQuotes()
     }
 
     fun addPriceAlert(sourceSlug: String, symbol: String, targetPrice: Double, above: Boolean) {
@@ -1398,8 +1433,13 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     // Search
-    fun openSearchSheet() {
+    fun openSearchSheet(clearQuery: Boolean = false) {
         val st = _uiState.value
+        if (clearQuery && st.searchQuery.isNotEmpty()) {
+            _uiState.update { it.copy(searchQuery = "", searchError = null) }
+            runSearch(st.searchFilter, "", immediate = true)
+            return
+        }
         if (st.searchHits.isEmpty() && !st.searchLoading && st.searchError == null) {
             runSearch(st.searchFilter, st.searchQuery, immediate = true)
         }
@@ -1411,25 +1451,37 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun updateSearchQuery(query: String) {
-        _uiState.update { it.copy(searchQuery = query, searchError = null) }
+        val prev = _uiState.value.searchQuery
+        val changed = prev.trim() != query.trim()
+        _uiState.update {
+            it.copy(
+                searchQuery = query,
+                searchError = null,
+                // Clear stale network hits on query change so users never see old BTC results under a new query.
+                searchHits = if (changed) emptyList() else it.searchHits,
+            )
+        }
         runSearch(_uiState.value.searchFilter, query, immediate = false)
     }
 
     fun updateSearchFilter(filter: String) {
-        _uiState.update { it.copy(searchFilter = filter, searchError = null) }
+        _uiState.update { it.copy(searchFilter = filter, searchError = null, searchHits = emptyList()) }
         runSearch(filter, _uiState.value.searchQuery, immediate = true)
     }
 
     private fun runSearch(filter: String, query: String, immediate: Boolean) {
+        val reqSeq = ++searchSeq
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _uiState.update { it.copy(searchLoading = true, searchError = null) }
-            if (!immediate) delay(260L)
+            if (!immediate) delay(240L)
+            if (reqSeq != searchSeq || !isActive) return@launch
             val result = if (query.isBlank() && filter == "ALL") {
                 RustBridge.fetchTrending(24)
             } else {
                 RustBridge.searchSymbols(filter, query)
             }
+            if (reqSeq != searchSeq || !isActive) return@launch
             result.onSuccess { hits ->
                 _uiState.update { it.copy(searchHits = hits, searchLoading = false, searchError = null) }
             }.onFailure { err ->

@@ -107,6 +107,8 @@ fun WatchlistScreen(
     onSelectMarket: (WatchlistEntry) -> Unit,
     onToggleFlag: (WatchlistEntry) -> Unit,
     onMoveEntry: (WatchlistEntry, listId: String, delta: Int) -> Unit,
+    onMoveEntryToEdge: (WatchlistEntry, listId: String, toTop: Boolean) -> Unit = { _, _, _ -> },
+    onMoveEntryToList: (WatchlistEntry, fromListId: String, targetListId: String) -> Unit = { _, _, _ -> },
     onOpenPriceAlert: (WatchlistEntry, currentPrice: Double?) -> Unit,
     onCreateList: (String) -> Unit,
     onRenameList: (id: String, name: String) -> Unit,
@@ -232,56 +234,109 @@ fun WatchlistScreen(
             }
         }
 
-        // 2. Borderless Category Strip (compact visual pills inside >=44dp touch targets)
+        // 2. Borderless Category Strip with pinned '+' New List button so creating categories is always reachable
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(DvColors.BgSurface)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .background(DvColors.BgSurface),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val flagSelected = selectedListId == "FLAGGED"
-            Box(
+            Row(
                 modifier = Modifier
-                    .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-                    .clickable { onSelectList("FLAGGED") },
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 10.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                val flagSelected = selectedListId == "FLAGGED"
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (flagSelected) DvColors.BgHover else Color.Transparent)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                        .clickable { onSelectList("FLAGGED") },
                     contentAlignment = Alignment.Center,
                 ) {
-                    FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 14.dp, contentDescription = "Flagged symbols")
-                }
-            }
-
-            lists.forEach { list ->
-                val selected = selectedListId == list.id
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .clickable { onSelectList(list.id) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = list.name,
-                        color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
-                        fontSize = 13.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
+                    Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) DvColors.BgHover else Color.Transparent)
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
+                            .background(if (flagSelected) DvColors.BgHover else Color.Transparent)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 14.dp, contentDescription = "Flagged symbols")
+                    }
+                }
+
+                lists.forEach { list ->
+                    val selected = selectedListId == list.id
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clickable { onSelectList(list.id) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = list.name,
+                            color = if (selected) DvColors.TextPrimary else DvColors.TextSecondary,
+                            fontSize = 13.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) DvColors.BgHover else Color.Transparent)
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clickable { showSortMenu = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (sortMode == WatchlistSort.CUSTOM) "Sort ▾" else "${sortMode.label} ▾",
+                            color = if (sortMode != WatchlistSort.CUSTOM) DvColors.TextPrimary else DvColors.TextMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (sortMode != WatchlistSort.CUSTOM) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else Color.Transparent)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                        containerColor = DvColors.BgElevated,
+                    ) {
+                        WatchlistSort.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = mode.label,
+                                        color = if (mode == sortMode) DvColors.TextPrimary else DvColors.TextSecondary,
+                                        fontWeight = if (mode == sortMode) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 13.sp,
+                                    )
+                                },
+                                onClick = {
+                                    onSortChange(mode)
+                                    showSortMenu = false
+                                },
+                            )
+                        }
+                    }
                 }
             }
-
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(20.dp)
+                    .background(DvColors.Hairline),
+            )
             Box(
                 modifier = Modifier
                     .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
@@ -290,51 +345,10 @@ fun WatchlistScreen(
             ) {
                 Text(
                     text = "+",
-                    color = DvColors.TextMuted,
-                    fontSize = 17.sp,
+                    color = DvColors.TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Medium,
                 )
-            }
-
-            Box {
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .clickable { showSortMenu = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (sortMode == WatchlistSort.CUSTOM) "Sort ▾" else "${sortMode.label} ▾",
-                        color = if (sortMode != WatchlistSort.CUSTOM) DvColors.TextPrimary else DvColors.TextMuted,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (sortMode != WatchlistSort.CUSTOM) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else Color.Transparent)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-                DropdownMenu(
-                    expanded = showSortMenu,
-                    onDismissRequest = { showSortMenu = false },
-                    containerColor = DvColors.BgElevated,
-                ) {
-                    WatchlistSort.entries.forEach { mode ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = mode.label,
-                                    color = if (mode == sortMode) DvColors.TextPrimary else DvColors.TextSecondary,
-                                    fontWeight = if (mode == sortMode) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 13.sp,
-                                )
-                            },
-                            onClick = {
-                                onSortChange(mode)
-                                showSortMenu = false
-                            },
-                        )
-                    }
-                }
             }
         }
 
@@ -731,8 +745,11 @@ fun WatchlistScreen(
             },
             onMoveUp = { onMoveEntry(entry, selectedListId, -1) },
             onMoveDown = { onMoveEntry(entry, selectedListId, 1) },
+            onMoveToTop = { onMoveEntryToEdge(entry, selectedListId, true) },
+            onMoveToBottom = { onMoveEntryToEdge(entry, selectedListId, false) },
             onOpenPriceAlert = { onOpenPriceAlert(entry, quotes[entry.key]?.price) },
             onAddToList = { targetId -> onAddEntryToList(entry, targetId) },
+            onMoveToList = { targetId -> onMoveEntryToList(entry, selectedListId, targetId) },
             onRemoveFromCurrent = { onRemoveEntryFromList(entry, selectedListId) },
             onDismiss = { menuEntry = null },
         )
