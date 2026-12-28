@@ -430,7 +430,8 @@ pub fn supertrend_series(candles: &[Kline], atr_len: usize, mult: f64) -> Vec<Su
         if i == 0 || atr_vals[i - 1].is_none() {
             final_upper[i] = basic_upper;
             final_lower[i] = basic_lower;
-            dir[i] = if candles[i].close >= basic_lower { 1 } else { -1 };
+            // Matches TradingView ta.supertrend seed (downtrend/bearish on first ATR bar).
+            dir[i] = -1;
         } else {
             final_upper[i] =
                 if basic_upper < final_upper[i - 1] || candles[i - 1].close > final_upper[i - 1] {
@@ -444,6 +445,7 @@ pub fn supertrend_series(candles: &[Kline], atr_len: usize, mult: f64) -> Vec<Su
                 } else {
                     final_lower[i - 1]
                 };
+            // Matches TradingView ta.supertrend: compares close against the *updated* final band.
             dir[i] = if dir[i - 1] == -1 && candles[i].close > final_upper[i] {
                 1
             } else if dir[i - 1] == 1 && candles[i].close < final_lower[i] {
@@ -1216,7 +1218,7 @@ fn compute_consensus_16(
     let hma21 = hma(&closes, 21);
     let psar_dir = compute_psar_dir(candles);
     let ichimoku_vote = compute_ichimoku_votes(candles);
-    let (bb_vote, kc_vote) = compute_volatility_votes(candles, atr14);
+    let (bb_vote, kc_vote) = compute_volatility_votes(candles);
     let rsi14 = rsi_series(&closes, 14);
     let macd_vote = compute_macd_votes(&closes);
     let stoch_vote = compute_stoch_votes(candles);
@@ -1491,7 +1493,7 @@ fn compute_consensus_16(
             name: "Keltner".to_owned(),
             category: "Volatility",
             vote: kc_vote[last],
-            detail: "20, 1.5".to_owned(),
+            detail: "20, 2.0, ATR10".to_owned(),
         },
         ConsensusCell {
             name: "RSI(14)".to_owned(),
@@ -1690,9 +1692,10 @@ fn compute_ichimoku_votes(candles: &[Kline]) -> Vec<i8> {
             let cloud_top = senkou_a.max(senkou_b);
             let cloud_bot = senkou_a.min(senkou_b);
             let close = candles[i].close;
-            out[i] = if close > cloud_top && tenkan_now > kijun_now {
+            let chikou_ref = candles[lead_idx].close;
+            out[i] = if close > cloud_top && tenkan_now > kijun_now && close > chikou_ref {
                 1
-            } else if close < cloud_bot && tenkan_now < kijun_now {
+            } else if close < cloud_bot && tenkan_now < kijun_now && close < chikou_ref {
                 -1
             } else {
                 0
@@ -1702,11 +1705,13 @@ fn compute_ichimoku_votes(candles: &[Kline]) -> Vec<i8> {
     out
 }
 
-fn compute_volatility_votes(candles: &[Kline], atr14: &[Option<f64>]) -> (Vec<i8>, Vec<i8>) {
+fn compute_volatility_votes(candles: &[Kline]) -> (Vec<i8>, Vec<i8>) {
     let n = candles.len();
     let closes: Vec<f64> = candles.iter().map(|c| c.close).collect();
     let basis = sma(&closes, 20);
     let e20 = ema(&closes, 20);
+    // TradingView Keltner Channels defaults: length = 20, multiplier = 2.0, ATR length = 10.
+    let atr10 = atr(candles, 10);
     let mut bb = vec![0_i8; n];
     let mut kc = vec![0_i8; n];
 
@@ -1728,9 +1733,9 @@ fn compute_volatility_votes(candles: &[Kline], atr14: &[Option<f64>]) -> (Vec<i8
                 0
             };
         }
-        if let (Some(m), Some(a)) = (e20[i], atr14[i]) {
-            let upper = m + 1.5 * a;
-            let lower = m - 1.5 * a;
+        if let (Some(m), Some(a)) = (e20[i], atr10[i]) {
+            let upper = m + 2.0 * a;
+            let lower = m - 2.0 * a;
             kc[i] = if closes[i] > upper {
                 1
             } else if closes[i] < lower {
@@ -2118,6 +2123,30 @@ mod tests {
         let long_votes = compute_ichimoku_votes(&long);
         assert_eq!(long_votes[75], 0);
         assert_eq!(*long_votes.last().unwrap(), 1);
+    }
+
+    #[test]
+    fn keltner_uses_atr10_mult_2_and_supertrend_seeds_bearish() {
+        // Steady bars with range=1.0 -> ATR10=1.0; last close jumps +1.7 above EMA20.
+        // Old 1.5x ATR14 would vote +1; TradingView default 2.0x ATR10 stays neutral (0).
+        let mut candles = synthetic_trend(40, 100.0, 0.0, true);
+        for c in &mut candles[..39] {
+            c.open = 100.0;
+            c.high = 100.5;
+            c.low = 99.5;
+            c.close = 100.0;
+        }
+        let last = candles.last_mut().unwrap();
+        last.open = 100.0;
+        last.high = 101.8;
+        last.low = 100.0;
+        last.close = 101.7;
+        let (_bb, kc) = compute_volatility_votes(&candles);
+        assert_eq!(*kc.last().unwrap(), 0, "Keltner 2.0*ATR10 must stay neutral on +1.7 jump");
+
+        let st = supertrend_series(&candles, 10, 3.0);
+        let first_idx = st.iter().position(|p| p.value.is_some()).unwrap();
+        assert_eq!(st[first_idx].direction, -1, "Supertrend seed matches TradingView initial direction");
     }
 }
 
