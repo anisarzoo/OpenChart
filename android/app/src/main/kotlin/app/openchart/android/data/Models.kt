@@ -209,6 +209,7 @@ data class SymbolMeta(
     val timeframe: String,
     val timeframeMs: Long,
     val streamsLive: Boolean,
+    val supportsSeconds: Boolean = true,
 )
 
 @Immutable

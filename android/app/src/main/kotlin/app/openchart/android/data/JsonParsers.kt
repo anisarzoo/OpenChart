@@ -66,6 +66,7 @@ internal object JsonParsers {
             timeframe = metaObj.getString("timeframe"),
             timeframeMs = metaObj.optLong("timeframe_ms", 60_000L),
             streamsLive = metaObj.optBoolean("streams_live", false),
+            supportsSeconds = metaObj.optBoolean("supports_seconds", true),
         )
         return ChartAnalysis(
             meta = meta,

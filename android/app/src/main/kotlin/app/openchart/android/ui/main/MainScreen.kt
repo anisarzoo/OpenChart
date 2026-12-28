@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -22,6 +23,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -567,8 +571,11 @@ fun MainScreen(
     }
 
     if (showTimeframeSheet) {
+        val targetMeta = if (tfTarget == "secondary") state.secondaryAnalysis?.meta else state.analysis?.meta
         TimeframePickerSheet(
             currentTimeframe = if (tfTarget == "secondary") state.secondaryTimeframe else state.timeframe,
+            customTimeframes = state.customTimeframes,
+            supportsSeconds = targetMeta?.supportsSeconds ?: true,
             onSelect = { tf ->
                 if (tfTarget == "secondary") {
                     viewModel.selectSecondaryTimeframe(tf)
@@ -577,6 +584,8 @@ fun MainScreen(
                 }
                 tfTarget = "primary"
             },
+            onAddCustom = viewModel::addCustomTimeframe,
+            onRemoveCustom = viewModel::removeCustomTimeframe,
             onDismiss = {
                 tfTarget = "primary"
                 showTimeframeSheet = false
@@ -856,52 +865,51 @@ private fun ChartTabView(
                     TickerLogo(
                         sourceSlug = analysis?.meta?.sourceSlug ?: state.sourceSlug,
                         symbol = analysis?.meta?.symbol ?: state.symbol,
-                        size = 28.dp,
+                        size = 30.dp,
                         modifier = Modifier.clickable(onClick = onOpenSearch),
                     )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenSearch)
-                            .padding(vertical = 4.dp, horizontal = 2.dp),
-                    ) {
-                        Text(
-                            text = analysis?.meta?.symbol ?: state.symbol,
-                            color = DvColors.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${analysis?.meta?.sourceName ?: state.sourceSlug} · ${state.timeframe}",
-                            color = DvColors.TextSecondary,
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    // Tappable live market status dot anchored snugly beside ticker (44×44dp hit area)
                     val liveColor = when (state.liveMode) {
                         "streaming" -> DvColors.Bull
                         "polling" -> DvColors.OrangeFast
                         else -> DvColors.TextMuted
                     }
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onOpenMarketStatus)
-                            .padding(start = 2.dp),
-                        contentAlignment = Alignment.CenterStart,
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenSearch)
+                            .padding(vertical = 3.dp, horizontal = 2.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.5.dp)
-                                .clip(CircleShape)
-                                .background(liveColor),
+                        Text(
+                            text = analysis?.meta?.symbol ?: state.symbol,
+                            color = DvColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onOpenMarketStatus)
+                                .padding(top = 1.dp, end = 4.dp),
+                        ) {
+                            Text(
+                                text = "${analysis?.meta?.sourceName ?: state.sourceSlug} · ${state.timeframe}",
+                                color = DvColors.TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(5.5.dp)
+                                    .clip(CircleShape)
+                                    .background(liveColor),
+                            )
+                        }
                     }
                 }
 
@@ -919,7 +927,7 @@ private fun ChartTabView(
                             Text(
                                 text = Formatters.formatPrice(lastCandle.close, analysis?.meta),
                                 color = col,
-                                fontSize = 14.sp,
+                                fontSize = 15.5.sp,
                                 fontFamily = OpenChartMono,
                                 fontWeight = FontWeight.SemiBold,
                                 style = TabularNumStyle,
@@ -928,7 +936,7 @@ private fun ChartTabView(
                             Text(
                                 text = Formatters.formatChangePct(prevCandle.close, lastCandle.close),
                                 color = col,
-                                fontSize = 10.5.sp,
+                                fontSize = 11.5.sp,
                                 fontFamily = OpenChartMono,
                                 fontWeight = FontWeight.Medium,
                                 style = TabularNumStyle,
@@ -936,7 +944,7 @@ private fun ChartTabView(
                             )
                         }
                     }
-                    // Dynamic Consensus color dot — ONLY rendered when user enables Consensus indicator!
+                    // Minimal flat Consensus status dot — ONLY rendered when user enables Consensus indicator.
                     if (state.settings.showConsensusSignals) {
                         val cons = analysis?.indicators?.consensus
                         val dotCol = when {
@@ -953,15 +961,14 @@ private fun ChartTabView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(22.dp)
+                                    .size(20.dp)
                                     .clip(CircleShape)
-                                    .background(dotCol.copy(alpha = 0.20f))
-                                    .border(1.dp, dotCol.copy(alpha = 0.6f), CircleShape),
+                                    .background(dotCol.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(9.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
                                         .background(dotCol),
                                 )
@@ -1575,8 +1582,12 @@ private fun ChartTabView(
                                     .background(DvColors.BgElevated)
                                     .padding(horizontal = 9.dp, vertical = 6.dp),
                             ) {
+                                val focusedShort = (if (state.activeSplitPane == 2) state.secondarySymbol else state.symbol)
+                                    .removeSuffix("USDT.P")
+                                    .removeSuffix("USDT")
+                                    .take(5)
                                 Text(
-                                    text = "P${state.activeSplitPane}",
+                                    text = focusedShort,
                                     color = DvColors.TextSecondary,
                                     fontSize = 10.5.sp,
                                     fontFamily = OpenChartMono,
@@ -1844,8 +1855,7 @@ private fun SplitPaneHeader(
                             modifier = Modifier
                                 .size(16.dp)
                                 .clip(CircleShape)
-                                .background(consensusDotColor.copy(alpha = 0.22f))
-                                .border(1.dp, consensusDotColor.copy(alpha = 0.6f), CircleShape),
+                                .background(consensusDotColor.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
@@ -2188,10 +2198,26 @@ private fun DegenBottomNavBar(
         ) {
             AppTab.entries.forEach { tab ->
                 val selected = tab == activeTab
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (pressed) 0.93f else 1f,
+                    animationSpec = tween(110),
+                    label = "navScale_${tab.name}",
+                )
                 val tint by animateColorAsState(
-                    targetValue = if (selected) DvColors.TextPrimary else DvColors.TextMuted,
-                    animationSpec = tween(180),
+                    targetValue = if (selected) DvColors.TextPrimary else if (pressed) DvColors.TextSecondary else DvColors.TextMuted,
+                    animationSpec = tween(160),
                     label = "navTint_${tab.name}",
+                )
+                val pillBg by animateColorAsState(
+                    targetValue = when {
+                        pressed -> DvColors.TextPrimary.copy(alpha = 0.10f)
+                        selected -> DvColors.TextPrimary.copy(alpha = 0.06f)
+                        else -> Color.Transparent
+                    },
+                    animationSpec = tween(150),
+                    label = "navPill_${tab.name}",
                 )
                 val indicatorColor by animateColorAsState(
                     targetValue = if (selected) DvColors.TextPrimary else Color.Transparent,
@@ -2202,28 +2228,46 @@ private fun DegenBottomNavBar(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 60.dp)
-                        .clickable(role = Role.Tab) { onSelectTab(tab) },
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            role = Role.Tab,
+                        ) { onSelectTab(tab) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Crisp flat monochrome top indicator line (zero blue, no flicker)
+                    // Crisp flat monochrome top indicator line
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .width(24.dp)
+                            .width(22.dp)
                             .height(2.dp)
                             .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
                             .background(indicatorColor),
                     )
                     Column(
-                        modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .padding(top = 8.dp, bottom = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        when (tab) {
-                            AppTab.WATCHLIST -> WatchlistNavIcon(color = tint, size = 20.dp)
-                            AppTab.CHART -> ChartNavIcon(color = tint, size = 20.dp)
-                            AppTab.EXPLORE -> ExploreNavIcon(color = tint, size = 20.dp)
-                            AppTab.PROFILE -> ProfileNavIcon(color = tint, size = 20.dp)
+                        Box(
+                            modifier = Modifier
+                                .width(48.dp)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(pillBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when (tab) {
+                                AppTab.WATCHLIST -> WatchlistNavIcon(color = tint, size = 20.dp)
+                                AppTab.CHART -> ChartNavIcon(color = tint, size = 20.dp)
+                                AppTab.EXPLORE -> ExploreNavIcon(color = tint, size = 20.dp)
+                                AppTab.PROFILE -> ProfileNavIcon(color = tint, size = 20.dp)
+                            }
                         }
                         Text(
                             text = tab.label,

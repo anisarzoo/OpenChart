@@ -100,6 +100,27 @@ class WatchlistStore(context: Context) {
             .apply()
     }
 
+    fun loadCustomTimeframes(): List<String> {
+        val raw = prefs.getString(KEY_CUSTOM_TIMEFRAMES, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val tf = arr.optString(i).trim()
+                    if (tf.isNotEmpty()) add(tf)
+                }
+            }.distinct().take(MAX_CUSTOM_TIMEFRAMES)
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveCustomTimeframes(timeframes: List<String>) {
+        val arr = JSONArray()
+        for (tf in timeframes.distinct().take(MAX_CUSTOM_TIMEFRAMES)) {
+            arr.put(tf)
+        }
+        prefs.edit().putString(KEY_CUSTOM_TIMEFRAMES, arr.toString()).apply()
+    }
+
     fun loadIndicatorSettings(): IndicatorSettings {
         val typeName = prefs.getString("ind_chart_type", ChartType.CANDLES.name)
         val chartType = ChartType.entries.firstOrNull { it.name == typeName } ?: ChartType.CANDLES
@@ -600,6 +621,8 @@ class WatchlistStore(context: Context) {
         private const val KEY_NOTIFICATION_PREFS = "notification_prefs_v1"
         private const val KEY_ALERT_HISTORY = "alert_history_v1"
         private const val KEY_SIGNAL_DEDUP = "signal_dedup_v1"
+        private const val KEY_CUSTOM_TIMEFRAMES = "custom_timeframes_v1"
+        private const val MAX_CUSTOM_TIMEFRAMES = 12
         private const val MAX_ALERT_HISTORY = 100
 
         val DEFAULT_LISTS = listOf(

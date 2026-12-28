@@ -837,9 +837,9 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
     }
 
     let mut patterns: Vec<ChartPattern> = Vec::new();
-    let cutoff = n.saturating_sub(180);
+    let cutoff = n.saturating_sub(110);
 
-    // 1. Most recent Double Top
+    // 1. Most recent active (non-invalidated) Double Top
     if piv_highs.len() >= 2 {
         for win in piv_highs.windows(2).rev() {
             let (i1, p1) = win[0];
@@ -848,6 +848,10 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
                 continue;
             }
             if ((p1 - p2).abs() / p1.max(1e-9)) <= eq_tol {
+                let top_level = p1.max(p2);
+                if candles[(i2 + 1)..].iter().any(|c| c.close > top_level + atr_now * 0.4) {
+                    continue;
+                }
                 let valley = candles[i1..=i2]
                     .iter()
                     .enumerate()
@@ -890,7 +894,7 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
         }
     }
 
-    // 2. Most recent Double Bottom
+    // 2. Most recent active (non-invalidated) Double Bottom
     if piv_lows.len() >= 2 {
         for win in piv_lows.windows(2).rev() {
             let (i1, p1) = win[0];
@@ -899,6 +903,10 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
                 continue;
             }
             if ((p1 - p2).abs() / p1.max(1e-9)) <= eq_tol {
+                let bot_level = p1.min(p2);
+                if candles[(i2 + 1)..].iter().any(|c| c.close < bot_level - atr_now * 0.4) {
+                    continue;
+                }
                 let peak = candles[i1..=i2]
                     .iter()
                     .enumerate()
@@ -941,7 +949,7 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
         }
     }
 
-    // 3. Triangle / Wedge from latest 2 swing highs & 2 swing lows (clamped to prevent runaway lines)
+    // 3. Triangle / Wedge requiring >= 3 touches in window and strong candle containment
     if piv_highs.len() >= 2 && piv_lows.len() >= 2 {
         let (h1_i, h1_p) = piv_highs[piv_highs.len() - 2];
         let (h2_i, h2_p) = piv_highs[piv_highs.len() - 1];
@@ -949,7 +957,14 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
         let (l2_i, l2_p) = piv_lows[piv_lows.len() - 1];
         let span_start = h1_i.min(l1_i);
         let span_end = h2_i.max(l2_i);
-        if span_start >= cutoff && h2_i > h1_i && l2_i > l1_i && span_end + 45 >= n {
+        let recent_highs = piv_highs.iter().filter(|(idx, _)| *idx >= span_start && *idx <= span_end).count();
+        let recent_lows = piv_lows.iter().filter(|(idx, _)| *idx >= span_start && *idx <= span_end).count();
+        if span_start >= cutoff
+            && h2_i > h1_i + 4
+            && l2_i > l1_i + 4
+            && span_end + 30 >= n
+            && (recent_highs >= 3 || recent_lows >= 3)
+        {
             let dh = (h2_p - h1_p) / h1_p.max(1e-9);
             let dl = (l2_p - l1_p) / l1_p.max(1e-9);
             let (name, bias) = if dh.abs() <= flat_tol && dl > slope_min {
@@ -973,8 +988,21 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
                 let l_end = l2_p + l_slope * (end_idx - l2_i) as f64;
                 let win_hi = candles[span_start..=end_idx].iter().map(|c| c.high).fold(f64::NEG_INFINITY, f64::max);
                 let win_lo = candles[span_start..=end_idx].iter().map(|c| c.low).fold(f64::INFINITY, f64::min);
-                let pad = atr_now * 2.0;
-                if h_end >= l_end && h_end <= win_hi + pad && l_end >= win_lo - pad {
+                let pad = atr_now * 1.5;
+                let span_len = (span_end - span_start + 1).max(1);
+                let inside_cnt = (span_start..=span_end)
+                    .filter(|&k| {
+                        let hi_line = h1_p + h_slope * (k as f64 - h1_i as f64);
+                        let lo_line = l1_p + l_slope * (k as f64 - l1_i as f64);
+                        let c = candles[k].close;
+                        c <= hi_line + atr_now * 0.5 && c >= lo_line - atr_now * 0.5
+                    })
+                    .count();
+                if inside_cnt * 100 >= span_len * 85
+                    && h_end >= l_end
+                    && h_end <= win_hi + pad
+                    && l_end >= win_lo - pad
+                {
                     let mid = 0.5 * (h_end + l_end);
                     let last_close = candles[end_idx].close;
                     let confirmed = last_close > h_end || last_close < l_end;
@@ -1004,18 +1032,27 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
         }
     }
 
-    // 4. Head & Shoulders (bearish) / Inverse H&S (bullish)
+    // 4. Head & Shoulders (bearish) / Inverse H&S (bullish) with symmetry, neckline slope & invalidation checks
     if piv_highs.len() >= 3 {
         for win in piv_highs.windows(3).rev() {
             let (s1_i, s1_p) = win[0];
             let (h_i, h_p) = win[1];
             let (s2_i, s2_p) = win[2];
-            if s1_i < cutoff || h_i <= s1_i + 3 || s2_i <= h_i + 3 || s2_i - s1_i > 100 {
+            if s1_i < cutoff || h_i <= s1_i + 3 || s2_i <= h_i + 3 || s2_i - s1_i > 90 {
+                continue;
+            }
+            let left_span = (h_i - s1_i) as f64;
+            let right_span = (s2_i - h_i) as f64;
+            let sym_ratio = left_span / right_span.max(1.0);
+            if !(0.35..=2.8).contains(&sym_ratio) {
                 continue;
             }
             let shoulder_diff = (s1_p - s2_p).abs() / s1_p.max(s2_p).max(1e-9);
             let head_clear = h_p > s1_p.max(s2_p) + atr_now * 0.7;
             if head_clear && shoulder_diff <= eq_tol * 1.4 {
+                if candles[(s2_i + 1)..].iter().any(|c| c.close > h_p + atr_now * 0.25) {
+                    continue;
+                }
                 let t1 = candles[s1_i..=h_i]
                     .iter()
                     .enumerate()
@@ -1028,7 +1065,14 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
                     .map(|(off, c)| (h_i + off, c.low));
                 if let (Some((t1_i, t1_p)), Some((t2_i, t2_p))) = (t1, t2) {
                     let neck_avg = 0.5 * (t1_p + t2_p);
+                    if (t2_p - t1_p).abs() / neck_avg.max(1e-9) > 0.04 {
+                        continue;
+                    }
                     let confirmed = candles[s2_i..].iter().any(|c| c.close < neck_avg);
+                    // Drop failed breakouts that reclaimed decisively back above the neckline.
+                    if confirmed && candles[n - 1].close > neck_avg + atr_now * 0.8 {
+                        continue;
+                    }
                     patterns.push(ChartPattern {
                         name: "Head & Shoulders",
                         bias: "bearish",
@@ -1053,12 +1097,21 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
             let (s1_i, s1_p) = win[0];
             let (h_i, h_p) = win[1];
             let (s2_i, s2_p) = win[2];
-            if s1_i < cutoff || h_i <= s1_i + 3 || s2_i <= h_i + 3 || s2_i - s1_i > 100 {
+            if s1_i < cutoff || h_i <= s1_i + 3 || s2_i <= h_i + 3 || s2_i - s1_i > 90 {
+                continue;
+            }
+            let left_span = (h_i - s1_i) as f64;
+            let right_span = (s2_i - h_i) as f64;
+            let sym_ratio = left_span / right_span.max(1.0);
+            if !(0.35..=2.8).contains(&sym_ratio) {
                 continue;
             }
             let shoulder_diff = (s1_p - s2_p).abs() / s1_p.max(s2_p).max(1e-9);
             let head_clear = h_p + atr_now * 0.7 < s1_p.min(s2_p);
             if head_clear && shoulder_diff <= eq_tol * 1.4 {
+                if candles[(s2_i + 1)..].iter().any(|c| c.close < h_p - atr_now * 0.25) {
+                    continue;
+                }
                 let p1 = candles[s1_i..=h_i]
                     .iter()
                     .enumerate()
@@ -1071,7 +1124,14 @@ pub fn detect_major_patterns(candles: &[Kline], atr14: &[Option<f64>], left: usi
                     .map(|(off, c)| (h_i + off, c.high));
                 if let (Some((p1_i, p1_p)), Some((p2_i, p2_p))) = (p1, p2) {
                     let neck_avg = 0.5 * (p1_p + p2_p);
+                    if (p2_p - p1_p).abs() / neck_avg.max(1e-9) > 0.04 {
+                        continue;
+                    }
                     let confirmed = candles[s2_i..].iter().any(|c| c.close > neck_avg);
+                    // Drop failed breakouts that collapsed decisively back below the neckline.
+                    if confirmed && candles[n - 1].close < neck_avg - atr_now * 0.8 {
+                        continue;
+                    }
                     patterns.push(ChartPattern {
                         name: "Inv H&S",
                         bias: "bullish",

@@ -852,16 +852,20 @@ fun ChartCanvas(
                             "bearish" -> DvColors.Bear
                             else -> DvColors.GoldPattern
                         }
-                        for (seg in pat.segments) {
+                        val isNecklinePattern = pat.name == "Double Top" || pat.name == "Double Bottom" ||
+                            pat.name == "Head & Shoulders" || pat.name == "Inv H&S"
+                        pat.segments.forEachIndexed { segIdx, seg ->
                             val x1 = barCenterX(seg.fromIdx)
                             val x2 = barCenterX(seg.toIdx)
                             if (x2 >= 0f && x1 <= plotW) {
+                                val isNeckline = isNecklinePattern && segIdx == pat.segments.lastIndex
                                 drawLine(
-                                    color = color.copy(alpha = 0.9f),
+                                    color = color.copy(alpha = if (isNeckline) 0.72f else 0.90f),
                                     start = Offset(x1, priceToY(seg.fromPrice)),
                                     end = Offset(x2, priceToY(seg.toPrice)),
-                                    strokeWidth = 2.6f,
+                                    strokeWidth = if (isNeckline) 1.9f else 2.5f,
                                     cap = StrokeCap.Round,
+                                    pathEffect = if (isNeckline) dashEffect else null,
                                 )
                             }
                         }

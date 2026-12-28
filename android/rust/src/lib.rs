@@ -98,6 +98,7 @@ struct SymbolMetaDto {
     timeframe: String,
     timeframe_ms: i64,
     streams_live: bool,
+    supports_seconds: bool,
 }
 
 #[derive(Serialize)]
@@ -447,7 +448,7 @@ fn analyze_chart_internal(
         .candles()
         .fetch(&req)
         .map(normalize)
-        .map_err(|e| format!("{:?}", e.kind))?;
+        .map_err(|e| format_provider_error(&e.kind, source, tf))?;
 
     if candles.is_empty() {
         return Err(format!("No candle data returned for {} on {}", symbol, source.display_name()));
@@ -456,6 +457,8 @@ fn analyze_chart_internal(
     let streams_live = venue
         .candle_stream()
         .is_some_and(|s| s.listings().contains(&listing));
+
+    let supports_seconds = venue_symbol.plan(Timeframe::SECOND_1).is_some();
 
     let base_bars = venue_symbol
         .plan(tf)
@@ -501,11 +504,41 @@ fn analyze_chart_internal(
             timeframe: tf.label(),
             timeframe_ms: tf.nominal_ms(),
             streams_live,
+            supports_seconds,
         },
         candles: candles.iter().map(kline_to_dto).collect(),
         indicators: bundle,
         mode,
     })
+}
+
+fn format_provider_error(
+    kind: &degenview_market::error::ErrorKind,
+    source: DataSource,
+    requested_tf: Timeframe,
+) -> String {
+    use degenview_market::error::ErrorKind;
+    let name = source.display_name();
+    match kind {
+        ErrorKind::Unsupported { timeframe } => {
+            format!("{} isn't supported on this {name} market.", timeframe.label())
+        }
+        ErrorKind::RateLimited => format!("{name} is rate-limiting requests — wait a moment and retry."),
+        ErrorKind::Blocked => format!("{name} blocked this request from the current network."),
+        ErrorKind::Unauthorized | ErrorKind::MissingKey => format!("{name} requires valid API credentials."),
+        ErrorKind::NotInPlan => format!("This {name} plan doesn't include {} candles.", requested_tf.label()),
+        ErrorKind::UnknownSymbol => format!("Market not found on {name}."),
+        ErrorKind::NoData => format!("No candle data returned by {name} for {}.", requested_tf.label()),
+        ErrorKind::NoOlderData => "No older candle history available.".to_owned(),
+        ErrorKind::NoTimeRange => format!("{name} doesn't support time-range history queries."),
+        ErrorKind::NotOnFeed { symbol, feed } => format!("{symbol} isn't available on the {feed} feed."),
+        ErrorKind::Refused(Some(msg)) => msg.clone(),
+        ErrorKind::Refused(None) => format!("{name} refused the request."),
+        ErrorKind::Transport(_) => format!("Network error reaching {name}. Check your connection and retry."),
+        ErrorKind::Malformed(_) => format!("Unexpected response from {name}."),
+        ErrorKind::Unisolated | ErrorKind::Interrupted => format!("Request to {name} was interrupted."),
+        ErrorKind::Archive(msg) => format!("Local cache error: {msg}"),
+    }
 }
 
 fn cadence_for(tf: Timeframe) -> Cadence {

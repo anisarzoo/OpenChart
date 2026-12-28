@@ -32,6 +32,7 @@ import app.openchart.android.data.SearchHit
 import app.openchart.android.data.SignalAlertType
 import app.openchart.android.data.SignalNotificationEvaluator
 import app.openchart.android.data.TabBackStack
+import app.openchart.android.data.TimeframeParser
 import app.openchart.android.data.WatchlistEntry
 import app.openchart.android.data.WatchlistList
 import app.openchart.android.data.WatchlistQuote
@@ -58,6 +59,7 @@ data class MainUiState(
     val sourceSlug: String = "BINANCE",
     val symbol: String = "DOTUSDT.P",
     val timeframe: String = "4h",
+    val customTimeframes: List<String> = emptyList(),
     val analysis: ChartAnalysis? = null,
     val loading: Boolean = true,
     val error: String? = null,
@@ -168,6 +170,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val notificationPrefs = store.loadNotificationPrefs()
         val alertHistory = store.loadAlertHistory()
         val toolStyles = store.loadToolStyles()
+        val customTimeframes = store.loadCustomTimeframes()
         val initialKey = "$savedSource:${savedSymbol.uppercase()}"
         val initialDrawings = store.loadDrawings(initialKey)
         val cachedQuotes = diskCache.loadQuotes()
@@ -182,6 +185,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 sourceSlug = savedSource,
                 symbol = savedSymbol,
                 timeframe = savedTf,
+                customTimeframes = customTimeframes,
                 analysis = cachedChart,
                 loading = cachedChart == null,
                 lists = lists,
@@ -321,6 +325,22 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val current = _uiState.value
         if (current.timeframe == timeframe && current.analysis != null) return
         loadChart(current.sourceSlug, current.symbol, timeframe)
+    }
+
+    fun addCustomTimeframe(timeframe: String) {
+        val canonical = TimeframeParser.parse(timeframe).getOrNull() ?: return
+        if (canonical in TimeframeParser.PRESET_TIMEFRAMES) return
+        val current = _uiState.value.customTimeframes
+        if (canonical in current) return
+        val next = (current + canonical).takeLast(12)
+        store.saveCustomTimeframes(next)
+        _uiState.update { it.copy(customTimeframes = next) }
+    }
+
+    fun removeCustomTimeframe(timeframe: String) {
+        val next = _uiState.value.customTimeframes.filterNot { it == timeframe }
+        store.saveCustomTimeframes(next)
+        _uiState.update { it.copy(customTimeframes = next) }
     }
 
     fun retry() {
@@ -1426,7 +1446,6 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     private fun loadChart(sourceSlug: String, symbol: String, timeframe: String) {
         val reqSeq = ++chartLoadSeq
         chartJob?.cancel()
-        store.saveActiveSelection(sourceSlug, symbol, timeframe)
         val marketKey = "$sourceSlug:${symbol.uppercase()}"
         val savedDrawings = if (_uiState.value.activeMarketKey == marketKey) {
             _uiState.value.drawings
@@ -1462,6 +1481,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             val result = RustBridge.analyzeChart(sourceSlug, symbol, timeframe, limit = 500, params = params)
             if (reqSeq != chartLoadSeq || !isActive) return@launch
             result.onSuccess { analysis ->
+                store.saveActiveSelection(analysis.meta.sourceSlug, analysis.meta.symbol, analysis.meta.timeframe)
                 diskCache.saveChart(analysis)
                 val resolvedKey = "${analysis.meta.sourceSlug}:${analysis.meta.symbol.uppercase()}"
                 val loadedDrawings = store.loadDrawings(resolvedKey)
@@ -1502,7 +1522,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         livePollJob?.cancel()
         livePollJob = viewModelScope.launch {
             while (isActive) {
-                delay(650L)
+                delay(TimeframeParser.pollIntervalMs(_uiState.value.timeframe))
                 RustBridge.pollLive().onSuccess { poll ->
                     _uiState.update { state ->
                         val prev = state.analysis

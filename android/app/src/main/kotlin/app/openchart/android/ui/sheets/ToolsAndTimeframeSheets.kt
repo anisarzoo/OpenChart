@@ -2,6 +2,7 @@ package app.openchart.android.ui.sheets
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,11 +19,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -43,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import app.openchart.android.data.ChartDrawing
 import app.openchart.android.data.DEFAULT_FIB_LEVELS
 import app.openchart.android.data.DrawCategory
@@ -52,6 +60,7 @@ import app.openchart.android.data.EXTENDED_FIB_LEVELS
 import app.openchart.android.data.LinePattern
 import app.openchart.android.data.MagnetMode
 import app.openchart.android.data.SymbolMeta
+import app.openchart.android.data.TimeframeParser
 import app.openchart.android.data.WatchlistEntry
 import app.openchart.android.data.WatchlistList
 import app.openchart.android.ui.chart.Formatters
@@ -82,23 +91,43 @@ val DRAW_COLOR_PALETTE = listOf(
 )
 
 private val TIMEFRAME_GROUPS = listOf(
+    "Seconds" to listOf("1s", "5s", "15s", "30s"),
     "Minutes" to listOf("1m", "5m", "15m", "30m"),
     "Hours" to listOf("1h", "2h", "4h", "8h", "12h"),
     "Days & Up" to listOf("1D", "3D", "1W", "1M"),
 )
 
+private val CUSTOM_UNIT_OPTIONS = listOf(
+    "s" to "Seconds",
+    "m" to "Minutes",
+    "h" to "Hours",
+    "D" to "Days",
+    "W" to "Weeks",
+    "M" to "Months",
+    "Y" to "Years",
+)
+
 @Composable
 fun TimeframePickerSheet(
     currentTimeframe: String,
+    customTimeframes: List<String> = emptyList(),
+    supportsSeconds: Boolean = true,
     onSelect: (String) -> Unit,
+    onAddCustom: (String) -> Unit = {},
+    onRemoveCustom: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    var showAddDialog by remember { mutableStateOf(false) }
+    val visibleGroups = remember(supportsSeconds) {
+        if (supportsSeconds) TIMEFRAME_GROUPS else TIMEFRAME_GROUPS.filterNot { it.first == "Seconds" }
+    }
+
     FlatSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
+                .padding(bottom = 22.dp),
         ) {
             SheetHeader(title = "Timeframe", onAction = onDismiss)
             Spacer(modifier = Modifier.height(10.dp))
@@ -110,14 +139,15 @@ fun TimeframePickerSheet(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
             ) {
-                TIMEFRAME_GROUPS.forEach { (groupName, choices) ->
+                visibleGroups.forEach { (groupName, choices) ->
                     SheetSectionLabel(groupName.uppercase())
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         choices.forEach { tf ->
-                            val selected = currentTimeframe.equals(tf, ignoreCase = true)
+                            // Exact case match so "1m" (minute) never highlights "1M" (month).
+                            val selected = currentTimeframe == tf
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -140,6 +170,307 @@ fun TimeframePickerSheet(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (customTimeframes.isNotEmpty()) {
+                    SheetSectionLabel("CUSTOM")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        customTimeframes.forEach { tf ->
+                            val selected = currentTimeframe == tf
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) DvColors.TextPrimary else DvColors.BgElevated)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) Color.Transparent else DvColors.Hairline,
+                                        shape = RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable {
+                                        onSelect(tf)
+                                        onDismiss()
+                                    }
+                                    .padding(start = 12.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = tf,
+                                    color = if (selected) DvColors.BgCanvas else DvColors.TextPrimary,
+                                    style = ToolTabularMono.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onRemoveCustom(tf) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "×",
+                                        color = if (selected) DvColors.BgCanvas.copy(alpha = 0.7f) else DvColors.TextMuted,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(DvColors.TextPrimary)
+                        .clickable { showAddDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Add custom interval",
+                        color = DvColors.BgCanvas,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AddCustomIntervalDialog(
+            supportsSeconds = supportsSeconds,
+            onAdd = { canonical ->
+                showAddDialog = false
+                onAddCustom(canonical)
+                onSelect(canonical)
+                onDismiss()
+            },
+            onDismiss = { showAddDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun AddCustomIntervalDialog(
+    supportsSeconds: Boolean = true,
+    onAdd: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var countText by remember { mutableStateOf("1") }
+    var unitCode by remember { mutableStateOf("m") }
+    var unitMenuOpen by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    val unitOptions = remember(supportsSeconds) {
+        if (supportsSeconds) CUSTOM_UNIT_OPTIONS else CUSTOM_UNIT_OPTIONS.filterNot { it.first == "s" }
+    }
+    val unitLabel = unitOptions.firstOrNull { it.first == unitCode }?.second ?: "Minutes"
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    fun submit() {
+        TimeframeParser.parseCustom(countText, unitCode)
+            .onSuccess { canonical ->
+                errorText = null
+                onAdd(canonical)
+            }
+            .onFailure { err ->
+                errorText = err.message ?: "Invalid interval"
+            }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(DvColors.BgElevated)
+                .border(1.dp, DvColors.Hairline, RoundedCornerShape(14.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = "Add custom interval",
+                color = DvColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(DvColors.BgSurface)
+                        .border(
+                            width = 1.dp,
+                            color = if (errorText != null) DvColors.Bear else DvColors.Hairline,
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicTextField(
+                        value = countText,
+                        onValueChange = { next ->
+                            if (next.length <= 4 && next.all { it.isDigit() }) {
+                                countText = next
+                                if (errorText != null) errorText = null
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = ToolTabularMono.copy(
+                            color = DvColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        cursorBrush = SolidColor(DvColors.TextPrimary),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
+                    )
+                }
+
+                Box(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.BgSurface)
+                            .border(1.dp, DvColors.Hairline, RoundedCornerShape(8.dp))
+                            .clickable { unitMenuOpen = true }
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = unitLabel,
+                            color = DvColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "⌄",
+                            color = DvColors.TextSecondary,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = unitMenuOpen,
+                        onDismissRequest = { unitMenuOpen = false },
+                        containerColor = DvColors.BgSurface,
+                    ) {
+                        unitOptions.forEach { (code, label) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = label,
+                                        color = if (code == unitCode) DvColors.TextPrimary else DvColors.TextSecondary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (code == unitCode) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    unitCode = code
+                                    errorText = null
+                                    unitMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (errorText != null) {
+                Text(
+                    text = errorText ?: "",
+                    color = DvColors.Bear,
+                    fontSize = 12.sp,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            countText = "1"
+                            unitCode = "m"
+                            errorText = null
+                        }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Reset",
+                        color = DvColors.TextMuted,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = DvColors.TextSecondary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DvColors.TextPrimary)
+                            .clickable(onClick = ::submit)
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Add",
+                            color = DvColors.BgCanvas,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
