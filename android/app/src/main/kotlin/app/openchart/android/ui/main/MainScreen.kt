@@ -858,6 +858,31 @@ private fun ChartTabView(
                         currentSignal = ind.macd.signal.getOrNull(end) ?: ind.macd.currentSignal,
                         currentHist = ind.macd.histogram.getOrNull(end) ?: ind.macd.currentHist,
                     ),
+                    ichimoku = ind.ichimoku.copy(
+                        tenkan = ind.ichimoku.tenkan.take(end + 1),
+                        kijun = ind.ichimoku.kijun.take(end + 1),
+                        senkouA = ind.ichimoku.senkouA.take(end + 1),
+                        senkouB = ind.ichimoku.senkouB.take(end + 1),
+                        chikou = ind.ichimoku.chikou.take(end + 1).mapIndexed { i, v -> if (i + 25 <= end) v else null },
+                    ),
+                    keltner = ind.keltner.copy(
+                        upper = ind.keltner.upper.take(end + 1),
+                        basis = ind.keltner.basis.take(end + 1),
+                        lower = ind.keltner.lower.take(end + 1),
+                    ),
+                    donchian = ind.donchian.copy(
+                        upper = ind.donchian.upper.take(end + 1),
+                        basis = ind.donchian.basis.take(end + 1),
+                        lower = ind.donchian.lower.take(end + 1),
+                    ),
+                    stochRsi = ind.stochRsi.copy(
+                        k = ind.stochRsi.k.take(end + 1),
+                        d = ind.stochRsi.d.take(end + 1),
+                        currentK = ind.stochRsi.k.getOrNull(end) ?: ind.stochRsi.currentK,
+                        currentD = ind.stochRsi.d.getOrNull(end) ?: ind.stochRsi.currentD,
+                    ),
+                    atr14 = ind.atr14.take(end + 1),
+                    obv = ind.obv.take(end + 1),
                 ),
             )
         }

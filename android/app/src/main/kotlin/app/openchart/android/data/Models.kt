@@ -357,6 +357,39 @@ data class MacdResult(
 )
 
 @Immutable
+data class IchimokuSeries(
+    val tenkan: List<Double?> = emptyList(),
+    val kijun: List<Double?> = emptyList(),
+    val senkouA: List<Double?> = emptyList(),
+    val senkouB: List<Double?> = emptyList(),
+    val chikou: List<Double?> = emptyList(),
+)
+
+@Immutable
+data class StochRsiResult(
+    val k: List<Double?> = emptyList(),
+    val d: List<Double?> = emptyList(),
+    val currentK: Double = 50.0,
+    val currentD: Double = 50.0,
+)
+
+enum class CustomMaType(val shortLabel: String, val label: String) {
+    SMA("SMA", "Simple Moving Average"),
+    EMA("EMA", "Exponential Moving Average"),
+    WMA("WMA", "Weighted Moving Average"),
+}
+
+@Immutable
+data class CustomMaConfig(
+    val id: String,
+    val type: CustomMaType,
+    val period: Int,
+    val colorArgb: Long,
+) {
+    val label: String get() = "${type.shortLabel} $period"
+}
+
+@Immutable
 data class IndicatorBundle(
     val ema20: List<Double?>,
     val ema50: List<Double?>,
@@ -369,6 +402,12 @@ data class IndicatorBundle(
     val bollinger: BollingerSeries = BollingerSeries(),
     val vwap: List<Double?> = emptyList(),
     val macd: MacdResult = MacdResult(),
+    val ichimoku: IchimokuSeries = IchimokuSeries(),
+    val keltner: BollingerSeries = BollingerSeries(),
+    val donchian: BollingerSeries = BollingerSeries(),
+    val stochRsi: StochRsiResult = StochRsiResult(),
+    val atr14: List<Double?> = emptyList(),
+    val obv: List<Double?> = emptyList(),
 )
 
 @Immutable
@@ -528,6 +567,14 @@ data class IndicatorSettings(
     val showBollinger: Boolean = false,
     val showVwap: Boolean = false,
     val showMacd: Boolean = false,
+    val showIchimoku: Boolean = false,
+    val showKeltner: Boolean = false,
+    val showDonchian: Boolean = false,
+    val showStochRsi: Boolean = false,
+    val showAtr: Boolean = false,
+    val showObv: Boolean = false,
+    val customMas: List<CustomMaConfig> = emptyList(),
+    val favoriteIndicators: Set<String> = emptySet(),
     val logarithmic: Boolean = false,
     val collapseChartLegend: Boolean = false,
     val chartType: ChartType = ChartType.CANDLES,
@@ -784,6 +831,45 @@ object ChartSeriesMath {
             out.add(c.copy(open = haOpen, high = haHigh, low = haLow, close = haClose))
             prevHaOpen = haOpen
             prevHaClose = haClose
+        }
+        return out
+    }
+
+    /** Instant client-side moving average calculation for multi-instance custom MAs (SMA, EMA, WMA). */
+    fun computeMa(closes: List<Double>, type: CustomMaType, period: Int): List<Double?> {
+        val n = closes.size
+        if (period <= 0 || n < period) return List(n) { null }
+        val out = MutableList<Double?>(n) { null }
+        when (type) {
+            CustomMaType.SMA -> {
+                var sum = 0.0
+                for (i in 0 until n) {
+                    sum += closes[i]
+                    if (i >= period) sum -= closes[i - period]
+                    if (i + 1 >= period) out[i] = sum / period.toDouble()
+                }
+            }
+            CustomMaType.EMA -> {
+                val alpha = 2.0 / (period.toDouble() + 1.0)
+                var seed = 0.0
+                for (i in 0 until period) seed += closes[i]
+                var prev = seed / period.toDouble()
+                out[period - 1] = prev
+                for (i in period until n) {
+                    prev = alpha * closes[i] + (1.0 - alpha) * prev
+                    out[i] = prev
+                }
+            }
+            CustomMaType.WMA -> {
+                val denom = (period * (period + 1) / 2).toDouble()
+                for (i in (period - 1) until n) {
+                    var weighted = 0.0
+                    for (j in 0 until period) {
+                        weighted += closes[i + 1 - period + j] * (j + 1).toDouble()
+                    }
+                    out[i] = weighted / denom
+                }
+            }
         }
         return out
     }

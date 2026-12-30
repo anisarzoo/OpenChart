@@ -12,6 +12,7 @@ import app.openchart.android.data.ChartSeriesMath
 import app.openchart.android.data.ChartType
 import app.openchart.android.data.ConsensusSignal
 import app.openchart.android.data.ConsensusSummary
+import app.openchart.android.data.CustomMaType
 import app.openchart.android.data.DrawToolType
 import app.openchart.android.data.IndicatorBundle
 import app.openchart.android.data.IndicatorSettings
@@ -647,6 +648,25 @@ class MainScreenViewModelTest {
         assertTrue(!defaults.showBollinger)
         assertTrue(!defaults.showVwap)
         assertTrue(!defaults.showMacd)
+        assertTrue(!defaults.showIchimoku)
+        assertTrue(!defaults.showKeltner)
+        assertTrue(!defaults.showDonchian)
+        assertTrue(!defaults.showStochRsi)
+        assertTrue(!defaults.showAtr)
+        assertTrue(!defaults.showObv)
+        assertTrue(defaults.customMas.isEmpty())
+        assertTrue(defaults.favoriteIndicators.isEmpty())
+
+        val closes = listOf(10.0, 12.0, 14.0, 16.0, 18.0)
+        val sma3 = ChartSeriesMath.computeMa(closes, CustomMaType.SMA, 3)
+        assertNull(sma3[1])
+        assertEquals(12.0, sma3[2]!!, 1e-9)
+        assertEquals(16.0, sma3[4]!!, 1e-9)
+        val ema3 = ChartSeriesMath.computeMa(closes, CustomMaType.EMA, 3)
+        assertEquals(12.0, ema3[2]!!, 1e-9)
+        assertEquals(14.0, ema3[3]!!, 1e-9)
+        val wma3 = ChartSeriesMath.computeMa(closes, CustomMaType.WMA, 3)
+        assertEquals((10.0 * 1 + 12.0 * 2 + 14.0 * 3) / 6.0, wma3[2]!!, 1e-9)
 
         val bundle = IndicatorBundle(
             ema20 = emptyList(),

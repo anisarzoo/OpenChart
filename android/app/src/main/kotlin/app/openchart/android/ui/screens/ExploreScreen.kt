@@ -51,8 +51,11 @@ import app.openchart.android.data.SearchHit
 import app.openchart.android.data.WatchlistList
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.CloseIcon
+import app.openchart.android.ui.components.FlatIconTap
+import app.openchart.android.ui.components.FlatPillTap
 import app.openchart.android.ui.components.StarIcon
 import app.openchart.android.ui.components.TickerLogo
+import app.openchart.android.ui.components.flatClickable
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
 
@@ -132,12 +135,11 @@ fun ExploreScreen(
             )
             if (activeList != null) {
                 Box {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .clickable { showTargetMenu = true }
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
+                    FlatPillTap(
+                        onClick = { showTargetMenu = true },
+                        horizontalPadding = 4.dp,
+                        backgroundColor = DvColors.BgElevated,
+                        pressedBackgroundColor = DvColors.BgHover,
                     ) {
                         Text(
                             text = "${activeList.name} ▾",
@@ -146,10 +148,6 @@ fun ExploreScreen(
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(DvColors.BgElevated)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
                     DropdownMenu(
@@ -233,12 +231,10 @@ fun ExploreScreen(
                     )
                 }
                 if (query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onQueryChange("") },
-                        contentAlignment = Alignment.Center,
+                    FlatIconTap(
+                        onClick = { onQueryChange("") },
+                        size = 44.dp,
+                        visualSize = 32.dp,
                     ) {
                         CloseIcon(color = DvColors.TextSecondary, size = 14.dp)
                     }
@@ -253,11 +249,10 @@ fun ExploreScreen(
             ) {
                 EXPLORE_FILTERS.forEach { (key, label) ->
                     val selected = activeFilter.equals(key, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .clickable { onFilterChange(key) },
-                        contentAlignment = Alignment.Center,
+                    FlatPillTap(
+                        onClick = { onFilterChange(key) },
+                        backgroundColor = if (selected) DvColors.BgHover else Color.Transparent,
+                        pressedBackgroundColor = if (selected) DvColors.BgHover else DvColors.BgElevated,
                     ) {
                         Text(
                             text = label,
@@ -265,10 +260,6 @@ fun ExploreScreen(
                             fontSize = 12.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) DvColors.BgHover else Color.Transparent)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
                 }
@@ -302,8 +293,7 @@ fun ExploreScreen(
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 28.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onClearRecentSearches)
+                                .flatClickable(onClick = onClearRecentSearches)
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -326,12 +316,12 @@ fun ExploreScreen(
                             Row(
                                 modifier = Modifier
                                     .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(DvColors.BgSurface)
-                                    .clickable {
+                                    .flatClickable {
                                         focusManager.clearFocus()
                                         onSelectRecentSearch(term)
                                     }
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(DvColors.BgSurface)
                                     .padding(start = 10.dp, end = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -342,12 +332,11 @@ fun ExploreScreen(
                                     style = ExploreTabularMono.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
                                     maxLines = 1,
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { onRemoveRecentSearch(term) },
-                                    contentAlignment = Alignment.Center,
+                                FlatIconTap(
+                                    onClick = { onRemoveRecentSearch(term) },
+                                    size = 32.dp,
+                                    visualSize = 24.dp,
+                                    shape = RoundedCornerShape(6.dp),
                                 ) {
                                     CloseIcon(color = DvColors.TextMuted, size = 10.dp)
                                 }
@@ -375,12 +364,12 @@ fun ExploreScreen(
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(DvColors.BgElevated)
-                                .clickable {
+                                .flatClickable {
                                     focusManager.clearFocus()
                                     onSelectRecentSearch(chip)
                                 }
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(DvColors.BgElevated)
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -632,17 +621,15 @@ fun ExploreScreen(
                                         maxLines = 1,
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            if (activeList != null) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onToggleHitInList(hit, activeList.id)
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center,
+                                FlatIconTap(
+                                    onClick = {
+                                        if (activeList != null) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleHitInList(hit, activeList.id)
+                                        }
+                                    },
+                                    size = 44.dp,
+                                    visualSize = 34.dp,
                                 ) {
                                     StarIcon(
                                         filled = isWatched,

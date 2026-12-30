@@ -82,10 +82,13 @@ import app.openchart.android.data.WatchlistSorter
 import app.openchart.android.ui.chart.Formatters
 import app.openchart.android.ui.components.ExploreNavIcon
 import app.openchart.android.ui.components.FlagBookmarkIcon
+import app.openchart.android.ui.components.FlatIconTap
+import app.openchart.android.ui.components.FlatPillTap
 import app.openchart.android.ui.components.ListsMenuIcon
 import app.openchart.android.ui.components.MoreVertIcon
 import app.openchart.android.ui.components.RefreshIcon
 import app.openchart.android.ui.components.TickerLogo
+import app.openchart.android.ui.components.flatClickable
 import app.openchart.android.ui.sheets.EntryActionsSheet
 import app.openchart.android.ui.sheets.ManageListsSheet
 import app.openchart.android.ui.theme.DvColors
@@ -190,12 +193,10 @@ fun WatchlistScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { showManageLists = true },
-                contentAlignment = Alignment.Center,
+            FlatIconTap(
+                onClick = { showManageLists = true },
+                size = 44.dp,
+                visualSize = 36.dp,
             ) {
                 ListsMenuIcon(color = DvColors.TextPrimary, size = 20.dp)
             }
@@ -205,8 +206,7 @@ fun WatchlistScreen(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { showManageLists = true }
+                    .flatClickable { showManageLists = true }
                     .padding(horizontal = 10.dp),
             ) {
                 Text(
@@ -230,12 +230,11 @@ fun WatchlistScreen(
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = !quotesRefreshing, onClick = onRefreshQuotes),
-                    contentAlignment = Alignment.Center,
+                FlatIconTap(
+                    onClick = onRefreshQuotes,
+                    enabled = !quotesRefreshing,
+                    size = 44.dp,
+                    visualSize = 36.dp,
                 ) {
                     Box(modifier = Modifier.graphicsLayer { rotationZ = spinAngle }) {
                         RefreshIcon(
@@ -244,12 +243,10 @@ fun WatchlistScreen(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenSearch),
-                    contentAlignment = Alignment.Center,
+                FlatIconTap(
+                    onClick = onOpenSearch,
+                    size = 44.dp,
+                    visualSize = 36.dp,
                 ) {
                     ExploreNavIcon(color = DvColors.TextPrimary, size = 20.dp, contentDescription = "Search markets")
                 }
@@ -272,30 +269,25 @@ fun WatchlistScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val flagSelected = selectedListId == "FLAGGED"
-                Box(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-                        .clickable { onSelectList("FLAGGED") },
-                    contentAlignment = Alignment.Center,
+                FlatPillTap(
+                    onClick = { onSelectList("FLAGGED") },
+                    minWidth = 44.dp,
+                    backgroundColor = if (flagSelected) DvColors.BgHover else Color.Transparent,
+                    pressedBackgroundColor = if (flagSelected) DvColors.BgHover else DvColors.BgElevated,
+                    pillPaddingHorizontal = 10.dp,
+                    pillPaddingVertical = 7.dp,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (flagSelected) DvColors.BgHover else Color.Transparent)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 14.dp, contentDescription = "Flagged symbols")
-                    }
+                    FlagBookmarkIcon(filled = true, color = DvColors.Bear, size = 14.dp, contentDescription = "Flagged symbols")
                 }
 
                 lists.forEach { list ->
                     val selected = selectedListId == list.id
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .clickable { onSelectList(list.id) },
-                        contentAlignment = Alignment.Center,
+                    FlatPillTap(
+                        onClick = { onSelectList(list.id) },
+                        backgroundColor = if (selected) DvColors.BgHover else Color.Transparent,
+                        pressedBackgroundColor = if (selected) DvColors.BgHover else DvColors.BgElevated,
+                        pillPaddingHorizontal = 11.dp,
+                        pillPaddingVertical = 6.dp,
                     ) {
                         Text(
                             text = list.name,
@@ -303,30 +295,21 @@ fun WatchlistScreen(
                             fontSize = 13.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) DvColors.BgHover else Color.Transparent)
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
                         )
                     }
                 }
 
                 Box {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .clickable { showSortMenu = true },
-                        contentAlignment = Alignment.Center,
+                    FlatPillTap(
+                        onClick = { showSortMenu = true },
+                        backgroundColor = if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else Color.Transparent,
+                        pressedBackgroundColor = DvColors.BgElevated,
                     ) {
                         Text(
                             text = if (sortMode == WatchlistSort.CUSTOM) "Sort ▾" else "${sortMode.label} ▾",
                             color = if (sortMode != WatchlistSort.CUSTOM) DvColors.TextPrimary else DvColors.TextMuted,
                             fontSize = 12.5.sp,
                             fontWeight = if (sortMode != WatchlistSort.CUSTOM) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (sortMode != WatchlistSort.CUSTOM) DvColors.BgHover else Color.Transparent)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
                     DropdownMenu(
@@ -354,29 +337,22 @@ fun WatchlistScreen(
                 }
             }
             if (canReorder) {
-                Box(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            reorderMode = !reorderMode
-                            draggingKey = null
-                            draggingOffsetY = 0f
-                        },
-                    contentAlignment = Alignment.Center,
+                FlatIconTap(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        reorderMode = !reorderMode
+                        draggingKey = null
+                        draggingOffsetY = 0f
+                    },
+                    size = 44.dp,
+                    visualSize = 32.dp,
+                    shape = RoundedCornerShape(7.dp),
+                    backgroundColor = if (reorderMode) DvColors.BgHover else Color.Transparent,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (reorderMode) DvColors.BgHover else Color.Transparent)
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        DragGripGlyph(
-                            color = if (reorderMode) DvColors.TextPrimary else DvColors.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                    DragGripGlyph(
+                        color = if (reorderMode) DvColors.TextPrimary else DvColors.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
             Box(
@@ -385,11 +361,11 @@ fun WatchlistScreen(
                     .height(20.dp)
                     .background(DvColors.Hairline),
             )
-            Box(
-                modifier = Modifier
-                    .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-                    .clickable { showManageLists = true },
-                contentAlignment = Alignment.Center,
+            FlatIconTap(
+                onClick = { showManageLists = true },
+                size = 44.dp,
+                visualSize = 32.dp,
+                shape = RoundedCornerShape(7.dp),
             ) {
                 Text(
                     text = "+",
@@ -880,12 +856,10 @@ fun WatchlistScreen(
                                     }
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { menuEntry = entry },
-                                    contentAlignment = Alignment.Center,
+                                FlatIconTap(
+                                    onClick = { menuEntry = entry },
+                                    size = 44.dp,
+                                    visualSize = 32.dp,
                                 ) {
                                     MoreVertIcon(color = DvColors.TextMuted, size = 16.dp)
                                 }

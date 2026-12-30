@@ -83,6 +83,12 @@ pub struct IndicatorBundle {
     pub bollinger: BollingerSeries,
     pub vwap: Vec<Option<f64>>,
     pub macd: MacdResult,
+    pub ichimoku: IchimokuSeries,
+    pub keltner: BollingerSeries,
+    pub donchian: BollingerSeries,
+    pub stoch_rsi: StochRsiResult,
+    pub atr14: Vec<Option<f64>>,
+    pub obv: Vec<Option<f64>>,
     pub supertrend: Vec<SupertrendPoint>,
     pub order_blocks: OrderBlockSet,
     pub rsi_multi: RsiMultiResult,
@@ -105,6 +111,23 @@ pub struct MacdResult {
     pub current_macd: f64,
     pub current_signal: f64,
     pub current_hist: f64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct IchimokuSeries {
+    pub tenkan: Vec<Option<f64>>,
+    pub kijun: Vec<Option<f64>>,
+    pub senkou_a: Vec<Option<f64>>,
+    pub senkou_b: Vec<Option<f64>>,
+    pub chikou: Vec<Option<f64>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StochRsiResult {
+    pub k: Vec<Option<f64>>,
+    pub d: Vec<Option<f64>>,
+    pub current_k: f64,
+    pub current_d: f64,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -254,7 +277,12 @@ pub fn compute_all_with_params(candles: &[Kline], params: &IndicatorParams) -> I
     let bollinger = compute_bollinger(&closes, 20, 2.0);
     let vwap = compute_session_vwap(candles);
     let macd = compute_macd_series(&closes, 12, 26, 9);
+    let ichimoku = compute_ichimoku_series(candles);
+    let keltner = compute_keltner_series(candles, &closes, 20, 10, 2.0);
+    let donchian = compute_donchian_series(candles, 20);
+    let stoch_rsi = compute_stoch_rsi(&closes, 14, 14, 3, 3);
     let atr14 = atr(candles, 14);
+    let obv = compute_obv(candles);
     let supertrend = supertrend_series(candles, p.st_period, p.st_mult);
     let order_blocks = detect_order_blocks(
         candles,
@@ -276,6 +304,12 @@ pub fn compute_all_with_params(candles: &[Kline], params: &IndicatorParams) -> I
         bollinger,
         vwap,
         macd,
+        ichimoku,
+        keltner,
+        donchian,
+        stoch_rsi,
+        atr14,
+        obv,
         supertrend,
         order_blocks,
         rsi_multi,
@@ -1933,6 +1967,186 @@ pub fn compute_macd_series(closes: &[f64], fast_len: usize, slow_len: usize, sig
     }
 }
 
+/// Ichimoku Cloud (9, 26, 52) pre-aligned to bar indices (cloud displaced +25 bars, chikou -25 bars).
+pub fn compute_ichimoku_series(candles: &[Kline]) -> IchimokuSeries {
+    const OFFSET: usize = 25;
+    let n = candles.len();
+    let mut tenkan = vec![None; n];
+    let mut kijun = vec![None; n];
+    let mut senkou_a = vec![None; n];
+    let mut senkou_b = vec![None; n];
+    let mut chikou = vec![None; n];
+    for i in 0..n {
+        tenkan[i] = midpoint(candles, i, 9);
+        kijun[i] = midpoint(candles, i, 26);
+        if i >= OFFSET {
+            let lead = i - OFFSET;
+            if let (Some(t), Some(k)) = (midpoint(candles, lead, 9), midpoint(candles, lead, 26)) {
+                senkou_a[i] = Some(0.5 * (t + k));
+            }
+            senkou_b[i] = midpoint(candles, lead, 52);
+            chikou[lead] = Some(candles[i].close);
+        }
+    }
+    IchimokuSeries {
+        tenkan,
+        kijun,
+        senkou_a,
+        senkou_b,
+        chikou,
+    }
+}
+
+/// Keltner Channels: EMA(ema_len) +/- mult * ATR(atr_len).
+pub fn compute_keltner_series(
+    candles: &[Kline],
+    closes: &[f64],
+    ema_len: usize,
+    atr_len: usize,
+    mult: f64,
+) -> BollingerSeries {
+    let n = candles.len();
+    let basis = ema(closes, ema_len);
+    let atr_vals = atr(candles, atr_len);
+    let mut upper = vec![None; n];
+    let mut lower = vec![None; n];
+    for i in 0..n {
+        if let (Some(m), Some(a)) = (basis[i], atr_vals[i]) {
+            upper[i] = Some(m + mult * a);
+            lower[i] = Some(m - mult * a);
+        }
+    }
+    BollingerSeries { upper, basis, lower }
+}
+
+/// Donchian Channels over rolling `period` highs and lows.
+pub fn compute_donchian_series(candles: &[Kline], period: usize) -> BollingerSeries {
+    let n = candles.len();
+    let mut upper = vec![None; n];
+    let mut basis = vec![None; n];
+    let mut lower = vec![None; n];
+    if period == 0 || n < period {
+        return BollingerSeries { upper, basis, lower };
+    }
+    for i in (period - 1)..n {
+        let win = &candles[(i + 1 - period)..=i];
+        let mut hi = f64::NEG_INFINITY;
+        let mut lo = f64::INFINITY;
+        for c in win {
+            if c.high > hi {
+                hi = c.high;
+            }
+            if c.low < lo {
+                lo = c.low;
+            }
+        }
+        if hi.is_finite() && lo.is_finite() {
+            upper[i] = Some(hi);
+            lower[i] = Some(lo);
+            basis[i] = Some(0.5 * (hi + lo));
+        }
+    }
+    BollingerSeries { upper, basis, lower }
+}
+
+fn sma_opt(values: &[Option<f64>], period: usize) -> Vec<Option<f64>> {
+    let n = values.len();
+    let mut out = vec![None; n];
+    if period == 0 || n < period {
+        return out;
+    }
+    for i in (period - 1)..n {
+        let mut sum = 0.0;
+        let mut ok = true;
+        for j in (i + 1 - period)..=i {
+            if let Some(v) = values[j] {
+                sum += v;
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok {
+            out[i] = Some(sum / period as f64);
+        }
+    }
+    out
+}
+
+/// Stochastic RSI (14, 14, 3, 3) bounded in [0, 100].
+pub fn compute_stoch_rsi(
+    closes: &[f64],
+    rsi_len: usize,
+    stoch_len: usize,
+    smooth_k: usize,
+    smooth_d: usize,
+) -> StochRsiResult {
+    let n = closes.len();
+    let rsi = rsi_series(closes, rsi_len);
+    let mut raw_k = vec![None; n];
+    if stoch_len > 0 && n >= stoch_len {
+        for i in (stoch_len - 1)..n {
+            let mut hi = f64::NEG_INFINITY;
+            let mut lo = f64::INFINITY;
+            let mut ok = true;
+            for j in (i + 1 - stoch_len)..=i {
+                if let Some(r) = rsi[j] {
+                    if r > hi {
+                        hi = r;
+                    }
+                    if r < lo {
+                        lo = r;
+                    }
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                let cur = rsi[i].unwrap_or(50.0);
+                let val = if (hi - lo) <= 1e-12 {
+                    50.0
+                } else {
+                    ((cur - lo) / (hi - lo) * 100.0).clamp(0.0, 100.0)
+                };
+                raw_k[i] = Some(val);
+            }
+        }
+    }
+    let k = sma_opt(&raw_k, smooth_k);
+    let d = sma_opt(&k, smooth_d);
+    let last = n.saturating_sub(1);
+    StochRsiResult {
+        current_k: k.get(last).and_then(|v| *v).unwrap_or(50.0),
+        current_d: d.get(last).and_then(|v| *v).unwrap_or(50.0),
+        k,
+        d,
+    }
+}
+
+/// On-Balance Volume; returns all `None` when total volume is zero.
+pub fn compute_obv(candles: &[Kline]) -> Vec<Option<f64>> {
+    let n = candles.len();
+    if n == 0 || candles.iter().all(|c| c.volume <= 0.0 || !c.volume.is_finite()) {
+        return vec![None; n];
+    }
+    let mut out = vec![None; n];
+    let mut acc = 0.0;
+    out[0] = Some(0.0);
+    for i in 1..n {
+        let vol = candles[i].volume.max(0.0);
+        if vol.is_finite() {
+            if candles[i].close > candles[i - 1].close {
+                acc += vol;
+            } else if candles[i].close < candles[i - 1].close {
+                acc -= vol;
+            }
+        }
+        out[i] = Some(acc);
+    }
+    out
+}
+
 fn compute_macd_votes(closes: &[f64]) -> Vec<i8> {
     let n = closes.len();
     let e12 = ema(closes, 12);
@@ -2373,6 +2587,38 @@ mod tests {
         let s = bundle.macd.signal[last].unwrap();
         let h = bundle.macd.histogram[last].unwrap();
         assert!((h - (m - s)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tier1_catalog_indicators_are_well_formed() {
+        let up = synthetic_trend(120, 100.0, 0.4, true);
+        let bundle = compute_all(&up);
+        let last = up.len() - 1;
+
+        // Ichimoku cloud & shifted chikou
+        assert!(bundle.ichimoku.tenkan[last].is_some());
+        assert!(bundle.ichimoku.kijun[last].is_some());
+        assert!(bundle.ichimoku.senkou_a[last].is_some());
+        assert!(bundle.ichimoku.senkou_b[last].is_some());
+        assert_eq!(bundle.ichimoku.chikou[last - 25], Some(up[last].close));
+        assert_eq!(bundle.ichimoku.chikou[last], None);
+
+        // Keltner & Donchian envelope ordering
+        assert!(bundle.keltner.upper[last].unwrap() > bundle.keltner.basis[last].unwrap());
+        assert!(bundle.keltner.basis[last].unwrap() > bundle.keltner.lower[last].unwrap());
+        assert!(bundle.donchian.upper[last].unwrap() >= bundle.donchian.basis[last].unwrap());
+        assert!(bundle.donchian.basis[last].unwrap() >= bundle.donchian.lower[last].unwrap());
+
+        // Stoch RSI bounded in [0, 100]
+        for v in bundle.stoch_rsi.k.iter().chain(bundle.stoch_rsi.d.iter()).flatten() {
+            assert!(*v >= 0.0 && *v <= 100.0, "StochRSI out of bounds: {v}");
+        }
+
+        // ATR14 positive & OBV rising in uptrend, None on zero volume
+        assert!(bundle.atr14[last].unwrap() > 0.0);
+        assert!(bundle.obv[last].unwrap() > 0.0);
+        let zv = synthetic_trend(40, 100.0, 0.4, false);
+        assert!(compute_obv(&zv).iter().all(|v| v.is_none()));
     }
 }
 

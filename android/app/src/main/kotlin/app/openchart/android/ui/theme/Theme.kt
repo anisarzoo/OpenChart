@@ -2,7 +2,11 @@ package app.openchart.android.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -59,6 +63,7 @@ private fun dvColorScheme(palette: DvPalette) = if (palette.isDark) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OpenChartTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
@@ -89,7 +94,20 @@ fun OpenChartTheme(
         }
     }
 
-    CompositionLocalProvider(LocalDvPalette provides palette) {
+    val rippleConfig = RippleConfiguration(
+        color = palette.textPrimary,
+        rippleAlpha = RippleAlpha(
+            draggedAlpha = 0.08f,
+            focusedAlpha = 0.06f,
+            hoveredAlpha = 0.04f,
+            pressedAlpha = if (palette.isDark) 0.07f else 0.06f,
+        ),
+    )
+
+    CompositionLocalProvider(
+        LocalDvPalette provides palette,
+        LocalRippleConfiguration provides rippleConfig,
+    ) {
         MaterialTheme(
             colorScheme = dvColorScheme(palette),
             typography = Typography,

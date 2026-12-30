@@ -186,6 +186,31 @@ class WatchlistStore(context: Context) {
             showMitigatedObs = prefs.getBoolean("param_ob_mitigated", false),
             consensusMode = prefs.getString("param_cons_mode", "balanced") ?: "balanced",
         )
+        val customMas = prefs.getString("ind_custom_mas", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val t = CustomMaType.entries.firstOrNull { it.name == o.optString("type") } ?: continue
+                        val period = o.optInt("period", 20).coerceIn(2, 500)
+                        val id = o.optString("id").ifBlank { "${t.name}_${period}_$i" }
+                        add(CustomMaConfig(id = id, type = t, period = period, colorArgb = o.optLong("color", 0xFFD4A373L)))
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }.orEmpty()
+        val favInds = prefs.getString("ind_favorites", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                buildSet {
+                    for (i in 0 until arr.length()) {
+                        val id = arr.optString(i).trim()
+                        if (id.isNotEmpty()) add(id)
+                    }
+                }
+            }.getOrDefault(emptySet())
+        }.orEmpty()
         return IndicatorSettings(
             showOrderBlocks = prefs.getBoolean("ind_ob", true),
             showRsiMulti = prefs.getBoolean("ind_rsi_multi", true),
@@ -197,6 +222,14 @@ class WatchlistStore(context: Context) {
             showBollinger = prefs.getBoolean("ind_bb", false),
             showVwap = prefs.getBoolean("ind_vwap", false),
             showMacd = prefs.getBoolean("ind_macd", false),
+            showIchimoku = prefs.getBoolean("ind_ichimoku", false),
+            showKeltner = prefs.getBoolean("ind_keltner", false),
+            showDonchian = prefs.getBoolean("ind_donchian", false),
+            showStochRsi = prefs.getBoolean("ind_stoch_rsi", false),
+            showAtr = prefs.getBoolean("ind_atr", false),
+            showObv = prefs.getBoolean("ind_obv", false),
+            customMas = customMas,
+            favoriteIndicators = favInds,
             logarithmic = prefs.getBoolean("ind_log", false),
             collapseChartLegend = prefs.getBoolean("ind_collapse_legend", false),
             chartType = chartType,
@@ -219,6 +252,31 @@ class WatchlistStore(context: Context) {
             .putBoolean("ind_bb", settings.showBollinger)
             .putBoolean("ind_vwap", settings.showVwap)
             .putBoolean("ind_macd", settings.showMacd)
+            .putBoolean("ind_ichimoku", settings.showIchimoku)
+            .putBoolean("ind_keltner", settings.showKeltner)
+            .putBoolean("ind_donchian", settings.showDonchian)
+            .putBoolean("ind_stoch_rsi", settings.showStochRsi)
+            .putBoolean("ind_atr", settings.showAtr)
+            .putBoolean("ind_obv", settings.showObv)
+            .putString(
+                "ind_custom_mas",
+                JSONArray().apply {
+                    settings.customMas.forEach { ma ->
+                        put(
+                            JSONObject().apply {
+                                put("id", ma.id)
+                                put("type", ma.type.name)
+                                put("period", ma.period.coerceIn(2, 500))
+                                put("color", ma.colorArgb)
+                            },
+                        )
+                    }
+                }.toString(),
+            )
+            .putString(
+                "ind_favorites",
+                JSONArray().apply { settings.favoriteIndicators.forEach { put(it) } }.toString(),
+            )
             .putBoolean("ind_log", settings.logarithmic)
             .putBoolean("ind_collapse_legend", settings.collapseChartLegend)
             .putString("ind_chart_type", settings.chartType.name)

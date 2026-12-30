@@ -343,6 +343,44 @@ internal object JsonParsers {
             )
         } else MacdResult()
 
+        val ichObj = o.optJSONObject("ichimoku")
+        val ichimoku = if (ichObj != null) {
+            IchimokuSeries(
+                tenkan = ichObj.optJSONArray("tenkan")?.let(::parseNullableDoubleList).orEmpty(),
+                kijun = ichObj.optJSONArray("kijun")?.let(::parseNullableDoubleList).orEmpty(),
+                senkouA = ichObj.optJSONArray("senkou_a")?.let(::parseNullableDoubleList).orEmpty(),
+                senkouB = ichObj.optJSONArray("senkou_b")?.let(::parseNullableDoubleList).orEmpty(),
+                chikou = ichObj.optJSONArray("chikou")?.let(::parseNullableDoubleList).orEmpty(),
+            )
+        } else IchimokuSeries()
+        val kcObj = o.optJSONObject("keltner")
+        val keltner = if (kcObj != null) {
+            BollingerSeries(
+                upper = kcObj.optJSONArray("upper")?.let(::parseNullableDoubleList).orEmpty(),
+                basis = kcObj.optJSONArray("basis")?.let(::parseNullableDoubleList).orEmpty(),
+                lower = kcObj.optJSONArray("lower")?.let(::parseNullableDoubleList).orEmpty(),
+            )
+        } else BollingerSeries()
+        val dcObj = o.optJSONObject("donchian")
+        val donchian = if (dcObj != null) {
+            BollingerSeries(
+                upper = dcObj.optJSONArray("upper")?.let(::parseNullableDoubleList).orEmpty(),
+                basis = dcObj.optJSONArray("basis")?.let(::parseNullableDoubleList).orEmpty(),
+                lower = dcObj.optJSONArray("lower")?.let(::parseNullableDoubleList).orEmpty(),
+            )
+        } else BollingerSeries()
+        val srObj = o.optJSONObject("stoch_rsi")
+        val stochRsi = if (srObj != null) {
+            StochRsiResult(
+                k = srObj.optJSONArray("k")?.let(::parseNullableDoubleList).orEmpty(),
+                d = srObj.optJSONArray("d")?.let(::parseNullableDoubleList).orEmpty(),
+                currentK = srObj.optDouble("current_k", 50.0).takeIf { it.isFinite() } ?: 50.0,
+                currentD = srObj.optDouble("current_d", 50.0).takeIf { it.isFinite() } ?: 50.0,
+            )
+        } else StochRsiResult()
+        val atr14 = o.optJSONArray("atr14")?.let(::parseNullableDoubleList).orEmpty()
+        val obv = o.optJSONArray("obv")?.let(::parseNullableDoubleList).orEmpty()
+
         return IndicatorBundle(
             ema20 = parseNullableDoubleList(o.getJSONArray("ema20")),
             ema50 = parseNullableDoubleList(o.getJSONArray("ema50")),
@@ -355,6 +393,12 @@ internal object JsonParsers {
             bollinger = bollinger,
             vwap = vwap,
             macd = macd,
+            ichimoku = ichimoku,
+            keltner = keltner,
+            donchian = donchian,
+            stochRsi = stochRsi,
+            atr14 = atr14,
+            obv = obv,
         )
     }
 

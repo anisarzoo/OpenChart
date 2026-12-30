@@ -580,3 +580,147 @@ fun Modifier.flatPressScale(
     }
 }
 
+/**
+ * Clickable wrapper without rectangular Material ripple — uses crisp press scale and optional
+ * alpha dip matching the bottom navigation bar. Keeps full touch target size without visual spill.
+ */
+fun Modifier.flatClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.95f,
+    pressedAlpha: Float = 0.82f,
+    role: Role? = null,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    this
+        .flatPressScale(
+            interactionSource = interactionSource,
+            pressedScale = if (enabled) pressedScale else 1f,
+            pressedAlpha = if (enabled) pressedAlpha else 1f,
+        )
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick,
+        )
+}
+
+/**
+ * Generous >=44dp touch target wrapping a compact rounded pill with flat press feedback
+ * (zero square ripple overflowing the pill bounds).
+ */
+@Composable
+fun FlatPillTap(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    minWidth: androidx.compose.ui.unit.Dp = 0.dp,
+    minHeight: androidx.compose.ui.unit.Dp = DvSpacing.MinTouchTarget,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    shape: Shape = RoundedCornerShape(DvRadius.Sm),
+    backgroundColor: Color = Color.Transparent,
+    pressedBackgroundColor: Color = DvColors.BgHover.copy(alpha = 0.75f),
+    pillPaddingHorizontal: androidx.compose.ui.unit.Dp = 10.dp,
+    pillPaddingVertical: androidx.compose.ui.unit.Dp = 6.dp,
+    enabled: Boolean = true,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 100),
+        label = "pillScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed && enabled) pressedBackgroundColor else backgroundColor,
+        animationSpec = tween(durationMillis = 90),
+        label = "pillBg",
+    )
+    Box(
+        modifier = modifier
+            .widthIn(min = minWidth)
+            .heightIn(min = minHeight)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = horizontalPadding),
+        contentAlignment = contentAlignment,
+    ) {
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(shape)
+                .background(bg)
+                .padding(horizontal = pillPaddingHorizontal, vertical = pillPaddingVertical),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Icon button (>=44dp touch target) with flat circular/rounded press feedback and zero harsh box flash.
+ */
+@Composable
+fun FlatIconTap(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = DvSpacing.MinTouchTarget,
+    visualSize: androidx.compose.ui.unit.Dp = 34.dp,
+    shape: Shape = RoundedCornerShape(DvRadius.Sm),
+    backgroundColor: Color = Color.Transparent,
+    pressedBackgroundColor: Color = DvColors.BgHover.copy(alpha = 0.72f),
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = tween(durationMillis = 100),
+        label = "iconTapScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed && enabled) pressedBackgroundColor else backgroundColor,
+        animationSpec = tween(durationMillis = 90),
+        label = "iconTapBg",
+    )
+    Box(
+        modifier = modifier
+            .size(size)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(visualSize)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(shape)
+                .background(bg),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+    }
+}
+

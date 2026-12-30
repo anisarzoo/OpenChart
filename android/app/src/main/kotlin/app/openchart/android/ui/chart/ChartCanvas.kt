@@ -88,6 +88,7 @@ import app.openchart.android.data.PriceScaleMode
 import app.openchart.android.data.PriceScaleTransform
 import app.openchart.android.data.RustBridge
 import app.openchart.android.data.TimeLabel
+import app.openchart.android.ui.components.flatClickable
 import app.openchart.android.ui.theme.DvColors
 import app.openchart.android.ui.theme.OpenChartMono
 import kotlinx.coroutines.Job
@@ -257,36 +258,54 @@ fun ChartCanvas(
 
     val showRsi = settings.showRsiMulti
     val showMacd = settings.showMacd
+    val showStochRsi = settings.showStochRsi
+    val showAtr = settings.showAtr
+    val showObv = settings.showObv
     val style = settings.style
+    val extraPaneIds = remember(showMacd, showStochRsi, showAtr, showObv) {
+        buildList(4) {
+            if (showMacd) add("macd")
+            if (showStochRsi) add("stoch_rsi")
+            if (showAtr) add("atr")
+            if (showObv) add("obv")
+        }
+    }
     val rsiCollapsedPx = with(density) { 26.dp.toPx() }
-    val macdMinPx = with(density) { if (compact) 48.dp.toPx() else 56.dp.toPx() }
-    val macdMaxPx = with(density) { 160.dp.toPx() }
-    val macdFrac = when {
-        !showMacd -> 0f
-        compact -> 0.17f
-        showRsi && !style.rsiCollapsed -> 0.18f
-        else -> 0.21f
+    val minExtraPx = with(density) { if (compact) 38.dp.toPx() else 46.dp.toPx() }
+    val maxExtraPx = with(density) { 150.dp.toPx() }
+    val extraTotalFrac = when (extraPaneIds.size) {
+        0 -> 0f
+        1 -> if (compact) 0.16f else if (showRsi && !style.rsiCollapsed) 0.17f else 0.21f
+        2 -> if (compact) 0.26f else 0.30f
+        else -> if (compact) 0.34f else 0.40f
     }
-    val macdHeightPx = if (!showMacd) 0f else {
-        (totalPlotHeightPx * macdFrac).safeCoerceIn(
-            macdMinPx,
-            macdMaxPx.coerceAtMost((totalPlotHeightPx - 120f).coerceAtLeast(macdMinPx)),
-        )
+    val extraPaneHeightPx = if (extraPaneIds.isEmpty()) 0f else {
+        val rawEach = (totalPlotHeightPx * extraTotalFrac) / extraPaneIds.size.toFloat()
+        val maxAllowedEach = ((totalPlotHeightPx - 120f).coerceAtLeast(minExtraPx * extraPaneIds.size)) / extraPaneIds.size.toFloat()
+        rawEach.safeCoerceIn(minExtraPx, min(maxExtraPx, maxAllowedEach))
     }
+    val extraTotalPx = extraPaneHeightPx * extraPaneIds.size
     val rawRsiFrac = draggingRsiFrac ?: if (style.rsiMaximized) 0.72f else style.rsiHeightFraction.coerceIn(0.12f, 0.72f)
     val effRsiFrac = when {
-        showMacd && draggingRsiFrac == null && !style.rsiMaximized -> rawRsiFrac.coerceIn(0.14f, 0.24f)
+        extraPaneIds.isNotEmpty() && draggingRsiFrac == null && !style.rsiMaximized -> rawRsiFrac.coerceIn(0.14f, 0.23f)
         compact && draggingRsiFrac == null && !style.rsiMaximized -> rawRsiFrac.coerceIn(0.15f, 0.28f)
         else -> rawRsiFrac
     }
-    val rsiMinPx = with(density) { if (compact) 52.dp.toPx() else 64.dp.toPx() }
+    val rsiMinPx = with(density) { if (compact) 48.dp.toPx() else 58.dp.toPx() }
     val rsiHeightPx = when {
         !showRsi -> 0f
         style.rsiCollapsed && draggingRsiFrac == null -> rsiCollapsedPx
-        else -> (totalPlotHeightPx * effRsiFrac).safeCoerceIn(rsiMinPx, (totalPlotHeightPx - macdHeightPx - 84f).coerceAtLeast(rsiMinPx))
+        else -> (totalPlotHeightPx * effRsiFrac).safeCoerceIn(rsiMinPx, (totalPlotHeightPx - extraTotalPx - 84f).coerceAtLeast(rsiMinPx))
     }
-    val mainHeightPx = (totalPlotHeightPx - rsiHeightPx - macdHeightPx).coerceAtLeast(80f)
+    val mainHeightPx = (totalPlotHeightPx - rsiHeightPx - extraTotalPx).coerceAtLeast(80f)
     val macdTopPx = mainHeightPx + rsiHeightPx
+    val customMaSeries = remember(candles, settings.customMas) {
+        if (settings.customMas.isEmpty()) emptyList()
+        else {
+            val closes = candles.map { it.close }
+            settings.customMas.map { cfg -> cfg to ChartSeriesMath.computeMa(closes, cfg.type, cfg.period) }
+        }
+    }
 
     // Custom chart canvas background & candle palette
     val canvasBgColor = style.canvasBg.argb?.let { Color(it) } ?: DvColors.BgCanvas
@@ -847,7 +866,69 @@ fun ChartCanvas(
                     }
                 }
 
-                // 5. Optional EMA 20 / 50 / 200, Supertrend, Bollinger Bands & Session VWAP
+                // 5. Optional EMA 20 / 50 / 200, Supertrend, Bollinger Bands, Keltner, Donchian, Ichimoku, Custom MAs & VWAP
+                if (settings.showIchimoku) {
+                    val ich = analysis.indicators.ichimoku
+                    val fillPath = scratch.fillPath
+                    var runStart = -1
+                    var runBull = true
+                    for (i in firstVisibleIdx..(lastVisibleIdx + 1)) {
+                        val sa = if (i <= lastVisibleIdx) ich.senkouA.getOrNull(i) else null
+                        val sb = if (i <= lastVisibleIdx) ich.senkouB.getOrNull(i) else null
+                        val valid = sa != null && sb != null && sa.isFinite() && sb.isFinite()
+                        val isBull = if (valid) sa >= sb else runBull
+                        if (valid && (runStart < 0 || isBull != runBull)) {
+                            if (runStart >= 0 && i - 1 >= runStart) {
+                                fillPath.reset()
+                                for (k in runStart until i) {
+                                    val xk = barCenterX(k)
+                                    val yk = priceToY(ich.senkouA[k]!!)
+                                    if (k == runStart) fillPath.moveTo(xk, yk) else fillPath.lineTo(xk, yk)
+                                }
+                                for (k in (i - 1) downTo runStart) {
+                                    fillPath.lineTo(barCenterX(k), priceToY(ich.senkouB[k]!!))
+                                }
+                                fillPath.close()
+                                drawPath(fillPath, (if (runBull) bullColor else bearColor).copy(alpha = 0.11f))
+                            }
+                            runStart = i
+                            runBull = isBull
+                        } else if (!valid && runStart >= 0) {
+                            if (i - 1 > runStart) {
+                                fillPath.reset()
+                                for (k in runStart until i) {
+                                    val xk = barCenterX(k)
+                                    val yk = priceToY(ich.senkouA[k]!!)
+                                    if (k == runStart) fillPath.moveTo(xk, yk) else fillPath.lineTo(xk, yk)
+                                }
+                                for (k in (i - 1) downTo runStart) {
+                                    fillPath.lineTo(barCenterX(k), priceToY(ich.senkouB[k]!!))
+                                }
+                                fillPath.close()
+                                drawPath(fillPath, (if (runBull) bullColor else bearColor).copy(alpha = 0.11f))
+                            }
+                            runStart = -1
+                        }
+                    }
+                    drawLineSeries(ich.senkouA, bullColor.copy(alpha = 0.55f), 1.2f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                    drawLineSeries(ich.senkouB, bearColor.copy(alpha = 0.55f), 1.2f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                    drawLineSeries(ich.tenkan, Color(0xFFD4A373), 1.7f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                    drawLineSeries(ich.kijun, bbLineColor, 1.7f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                    drawLineSeries(ich.chikou, Color(0xFFA78BFA).copy(alpha = 0.65f), 1.4f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                }
+                if (settings.showKeltner) {
+                    val kc = analysis.indicators.keltner
+                    drawBandSeries(kc.upper, kc.basis, kc.lower, Color(0xFFD4A373), 0.06f, firstVisibleIdx, lastVisibleIdx, scratch.fillPath, scratch.linePath, ::barCenterX, ::priceToY)
+                }
+                if (settings.showDonchian) {
+                    val dc = analysis.indicators.donchian
+                    drawBandSeries(dc.upper, dc.basis, dc.lower, Color(0xFF8B95A5), 0.05f, firstVisibleIdx, lastVisibleIdx, scratch.fillPath, scratch.linePath, ::barCenterX, ::priceToY)
+                }
+                if (customMaSeries.isNotEmpty()) {
+                    for ((cfg, vals) in customMaSeries) {
+                        drawLineSeries(vals, Color(cfg.colorArgb), 2.0f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                    }
+                }
                 if (settings.showBollinger) {
                     val bb = analysis.indicators.bollinger
                     val fillPath = scratch.fillPath
@@ -1464,82 +1545,132 @@ fun ChartCanvas(
                 }
             }
 
-            // 11.5. MACD (12, 26, 9) Sub-Pane
-            if (showMacd && macdHeightPx > 12f) {
-                val macd = analysis.indicators.macd
-                drawLine(chartHairline, Offset(0f, macdTopPx), Offset(size.width, macdTopPx), strokeWidth = 1.6f)
-                val macdPlotTop = macdTopPx + macdHeaderPadPx + with(density) { 4.dp.toPx() }
-                val macdPlotBot = totalPlotHeightPx - with(density) { 6.dp.toPx() }
-                val macdSpanPx = (macdPlotBot - macdPlotTop).coerceAtLeast(1f)
-                var maxAbs = 0.0
-                for (i in firstVisibleIdx..lastVisibleIdx) {
-                    macd.macd.getOrNull(i)?.let { if (it.isFinite()) maxAbs = max(maxAbs, abs(it)) }
-                    macd.signal.getOrNull(i)?.let { if (it.isFinite()) maxAbs = max(maxAbs, abs(it)) }
-                    macd.histogram.getOrNull(i)?.let { if (it.isFinite()) maxAbs = max(maxAbs, abs(it)) }
-                }
-                val bound = if (maxAbs > 1e-12) maxAbs * 1.15 else 1.0
-                fun macdToY(v: Double): Float {
-                    val ratio = ((bound - v) / (bound * 2.0)).coerceIn(0.0, 1.0)
-                    return (macdPlotTop + ratio * macdSpanPx).toFloat()
-                }
-                val yZero = macdToY(0.0)
-                clipRect(left = 0f, top = macdTopPx, right = plotW, bottom = totalPlotHeightPx) {
-                    drawLine(chartTextMuted.copy(alpha = 0.45f), Offset(0f, yZero), Offset(plotW, yZero), strokeWidth = 1.1f, pathEffect = dashEffect)
-                    val histW = (barWidthPx * 0.60f).coerceAtLeast(1.2f)
-                    for (i in firstVisibleIdx..lastVisibleIdx) {
-                        val h = macd.histogram.getOrNull(i)
-                        if (h != null && h.isFinite()) {
-                            val yh = macdToY(h)
-                            val topH = min(yZero, yh)
-                            val botH = max(yZero, yh)
-                            drawRect(
-                                color = (if (h >= 0.0) bullColor else bearColor).copy(alpha = 0.62f),
-                                topLeft = Offset(barCenterX(i) - histW * 0.5f, topH),
-                                size = Size(histW, (botH - topH).coerceAtLeast(1.0f)),
-                            )
+            // 11.5. Dynamic Extra Sub-Panes (MACD, Stoch RSI, ATR, OBV)
+            val chIdxAll = if (crosshairIndex in candles.indices) crosshairIndex else externalCrosshairIdx
+            extraPaneIds.forEachIndexed { panePos, paneId ->
+                val pTop = macdTopPx + panePos * extraPaneHeightPx
+                val pBot = pTop + extraPaneHeightPx
+                val pPlotTop = pTop + macdHeaderPadPx + with(density) { 4.dp.toPx() }
+                val pPlotBot = pBot - with(density) { 5.dp.toPx() }
+                val pSpanPx = (pPlotBot - pPlotTop).coerceAtLeast(1f)
+                drawLine(chartHairline, Offset(0f, pTop), Offset(size.width, pTop), strokeWidth = 1.6f)
+                val lblX = plotW + with(density) { 6.dp.toPx() }
+                val pillH = with(density) { 16.dp.toPx() }
+
+                when (paneId) {
+                    "macd" -> {
+                        val macd = analysis.indicators.macd
+                        var maxAbs = 0.0
+                        for (i in firstVisibleIdx..lastVisibleIdx) {
+                            macd.macd.getOrNull(i)?.let { if (it.isFinite()) maxAbs = max(maxAbs, abs(it)) }
+                            macd.signal.getOrNull(i)?.let { if (it.isFinite()) maxAbs = max(maxAbs, abs(it)) }
+                            macd.histogram.getOrNull(i)?.let { if (it.isFinite()) maxAbs = max(maxAbs, abs(it)) }
                         }
-                    }
-                    drawLineSeries(macd.signal, macdSignalColor, 1.8f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::macdToY)
-                    drawLineSeries(macd.macd, macdLineColor, 2.2f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::macdToY)
-                    val chIdx = if (crosshairIndex in candles.indices) crosshairIndex else externalCrosshairIdx
-                    if (chIdx in candles.indices) {
-                        macd.macd.getOrNull(chIdx)?.let { mv ->
-                            if (mv.isFinite()) {
-                                drawCircle(macdLineColor, radius = 4.2f, center = Offset(barCenterX(chIdx), macdToY(mv)))
+                        val bound = if (maxAbs > 1e-12) maxAbs * 1.15 else 1.0
+                        fun toY(v: Double): Float = (pPlotTop + ((bound - v) / (bound * 2.0)).coerceIn(0.0, 1.0) * pSpanPx).toFloat()
+                        val yZero = toY(0.0)
+                        clipRect(left = 0f, top = pTop, right = plotW, bottom = pBot) {
+                            drawLine(chartTextMuted.copy(alpha = 0.45f), Offset(0f, yZero), Offset(plotW, yZero), strokeWidth = 1.1f, pathEffect = dashEffect)
+                            val histW = (barWidthPx * 0.60f).coerceAtLeast(1.2f)
+                            for (i in firstVisibleIdx..lastVisibleIdx) {
+                                val h = macd.histogram.getOrNull(i)
+                                if (h != null && h.isFinite()) {
+                                    val yh = toY(h)
+                                    drawRect(
+                                        color = (if (h >= 0.0) bullColor else bearColor).copy(alpha = 0.62f),
+                                        topLeft = Offset(barCenterX(i) - histW * 0.5f, min(yZero, yh)),
+                                        size = Size(histW, abs(yZero - yh).coerceAtLeast(1.0f)),
+                                    )
+                                }
+                            }
+                            drawLineSeries(macd.signal, macdSignalColor, 1.7f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::toY)
+                            drawLineSeries(macd.macd, macdLineColor, 2.1f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::toY)
+                            if (chIdxAll in candles.indices) {
+                                macd.macd.getOrNull(chIdxAll)?.let { if (it.isFinite()) drawCircle(macdLineColor, radius = 4f, center = Offset(barCenterX(chIdxAll), toY(it))) }
                             }
                         }
+                        val curY = toY(macd.currentMacd).safeCoerceIn(pTop + pillH * 0.5f + 2f, pBot - pillH * 0.5f - 2f)
+                        if ((yZero + labelFontPx * 0.65f < curY - pillH * 0.5f || yZero - labelFontPx * 0.65f > curY + pillH * 0.5f) &&
+                            yZero in (pTop + labelFontPx)..(pBot - labelFontPx * 0.4f)
+                        ) {
+                            drawContext.canvas.nativeCanvas.drawText("0", lblX, yZero + labelFontPx * 0.35f, axisPaintRegular)
+                        }
+                        badgeRectPaint.color = macdLineColor.toArgb()
+                        drawContext.canvas.nativeCanvas.drawRoundRect(plotW + 2f, curY - pillH * 0.5f, plotW + tagW, curY + pillH * 0.5f, 6f, 6f, badgeRectPaint)
+                        val tp = scratch.rsiTagPaint.apply { color = contrastInkFor(macdLineColor).toArgb(); textSize = labelFontPx }
+                        drawContext.canvas.nativeCanvas.drawText(formatCompactOscillator(macd.currentMacd), lblX, curY + labelFontPx * 0.35f, tp)
+                    }
+                    "stoch_rsi" -> {
+                        val sr = analysis.indicators.stochRsi
+                        fun toY(v: Double): Float = (pPlotBot - (v.coerceIn(0.0, 100.0) / 100.0) * pSpanPx).toFloat()
+                        val y80 = toY(80.0)
+                        val y20 = toY(20.0)
+                        val kCol = Color(0xFFD4A373)
+                        val dCol = bbLineColor
+                        clipRect(left = 0f, top = pTop, right = plotW, bottom = pBot) {
+                            drawLine(bearColor.copy(alpha = 0.45f), Offset(0f, y80), Offset(plotW, y80), 1.1f, pathEffect = dashEffect)
+                            drawLine(bullColor.copy(alpha = 0.45f), Offset(0f, y20), Offset(plotW, y20), 1.1f, pathEffect = dashEffect)
+                            drawLineSeries(sr.d, dCol, 1.6f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::toY)
+                            drawLineSeries(sr.k, kCol, 2.0f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::toY)
+                            if (chIdxAll in candles.indices) {
+                                sr.k.getOrNull(chIdxAll)?.let { if (it.isFinite()) drawCircle(kCol, radius = 4f, center = Offset(barCenterX(chIdxAll), toY(it))) }
+                            }
+                        }
+                        val curY = toY(sr.currentK).safeCoerceIn(pTop + pillH * 0.5f + 2f, pBot - pillH * 0.5f - 2f)
+                        badgeRectPaint.color = kCol.toArgb()
+                        drawContext.canvas.nativeCanvas.drawRoundRect(plotW + 2f, curY - pillH * 0.5f, plotW + tagW, curY + pillH * 0.5f, 6f, 6f, badgeRectPaint)
+                        val tp = scratch.rsiTagPaint.apply { color = contrastInkFor(kCol).toArgb(); textSize = labelFontPx }
+                        drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.1f", sr.currentK), lblX, curY + labelFontPx * 0.35f, tp)
+                    }
+                    "atr" -> {
+                        val atrVals = analysis.indicators.atr14
+                        var lo = Double.POSITIVE_INFINITY
+                        var hi = Double.NEGATIVE_INFINITY
+                        for (i in firstVisibleIdx..lastVisibleIdx) {
+                            atrVals.getOrNull(i)?.let { if (it.isFinite()) { lo = min(lo, it); hi = max(hi, it) } }
+                        }
+                        if (!lo.isFinite() || !hi.isFinite() || hi <= lo) { lo = 0.0; hi = 1.0 }
+                        val span = (hi - lo).coerceAtLeast(1e-12)
+                        fun toY(v: Double): Float = (pPlotBot - ((v - lo) / span).coerceIn(0.0, 1.0) * pSpanPx).toFloat()
+                        val col = Color(0xFFA78BFA)
+                        clipRect(left = 0f, top = pTop, right = plotW, bottom = pBot) {
+                            drawLineSeries(atrVals, col, 2.0f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::toY)
+                            if (chIdxAll in candles.indices) {
+                                atrVals.getOrNull(chIdxAll)?.let { if (it.isFinite()) drawCircle(col, radius = 4f, center = Offset(barCenterX(chIdxAll), toY(it))) }
+                            }
+                        }
+                        val curVal = atrVals.lastOrNull { it != null && it.isFinite() } ?: 0.0
+                        val curY = toY(curVal).safeCoerceIn(pTop + pillH * 0.5f + 2f, pBot - pillH * 0.5f - 2f)
+                        badgeRectPaint.color = col.toArgb()
+                        drawContext.canvas.nativeCanvas.drawRoundRect(plotW + 2f, curY - pillH * 0.5f, plotW + tagW, curY + pillH * 0.5f, 6f, 6f, badgeRectPaint)
+                        val tp = scratch.rsiTagPaint.apply { color = contrastInkFor(col).toArgb(); textSize = labelFontPx }
+                        drawContext.canvas.nativeCanvas.drawText(formatCompactOscillator(curVal), lblX, curY + labelFontPx * 0.35f, tp)
+                    }
+                    "obv" -> {
+                        val obvVals = analysis.indicators.obv
+                        var lo = Double.POSITIVE_INFINITY
+                        var hi = Double.NEGATIVE_INFINITY
+                        for (i in firstVisibleIdx..lastVisibleIdx) {
+                            obvVals.getOrNull(i)?.let { if (it.isFinite()) { lo = min(lo, it); hi = max(hi, it) } }
+                        }
+                        if (!lo.isFinite() || !hi.isFinite() || hi <= lo) { lo = 0.0; hi = 1.0 }
+                        val span = (hi - lo).coerceAtLeast(1e-12)
+                        fun toY(v: Double): Float = (pPlotBot - ((v - lo) / span).coerceIn(0.0, 1.0) * pSpanPx).toFloat()
+                        val col = bullColor
+                        clipRect(left = 0f, top = pTop, right = plotW, bottom = pBot) {
+                            drawLineSeries(obvVals, col, 2.0f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::toY)
+                            if (chIdxAll in candles.indices) {
+                                obvVals.getOrNull(chIdxAll)?.let { if (it.isFinite()) drawCircle(col, radius = 4f, center = Offset(barCenterX(chIdxAll), toY(it))) }
+                            }
+                        }
+                        val curVal = obvVals.lastOrNull { it != null && it.isFinite() } ?: 0.0
+                        val curY = toY(curVal).safeCoerceIn(pTop + pillH * 0.5f + 2f, pBot - pillH * 0.5f - 2f)
+                        badgeRectPaint.color = col.toArgb()
+                        drawContext.canvas.nativeCanvas.drawRoundRect(plotW + 2f, curY - pillH * 0.5f, plotW + tagW, curY + pillH * 0.5f, 6f, 6f, badgeRectPaint)
+                        val tp = scratch.rsiTagPaint.apply { color = contrastInkFor(col).toArgb(); textSize = labelFontPx }
+                        drawContext.canvas.nativeCanvas.drawText(Formatters.formatVolume(curVal), lblX, curY + labelFontPx * 0.35f, tp)
                     }
                 }
-                val macdLblX = plotW + with(density) { 6.dp.toPx() }
-                val macdTagH = with(density) { 17.dp.toPx() }
-                val curMacdY = macdToY(macd.currentMacd).safeCoerceIn(macdTopPx + macdTagH * 0.5f + 2f, totalPlotHeightPx - macdTagH * 0.5f - 2f)
-                val macdTagTop = curMacdY - macdTagH * 0.5f
-                val macdTagBot = curMacdY + macdTagH * 0.5f
-                if ((yZero + labelFontPx * 0.65f < macdTagTop || yZero - labelFontPx * 0.65f > macdTagBot) &&
-                    yZero in (macdTopPx + labelFontPx)..(totalPlotHeightPx - labelFontPx * 0.4f)
-                ) {
-                    drawContext.canvas.nativeCanvas.drawText("0", macdLblX, yZero + labelFontPx * 0.35f, axisPaintRegular)
-                }
-                badgeRectPaint.color = macdLineColor.toArgb()
-                drawContext.canvas.nativeCanvas.drawRoundRect(
-                    plotW + 2f,
-                    macdTagTop,
-                    plotW + tagW,
-                    macdTagBot,
-                    6f,
-                    6f,
-                    badgeRectPaint,
-                )
-                val macdTagPaint = scratch.rsiTagPaint.apply {
-                    color = contrastInkFor(macdLineColor).toArgb()
-                    textSize = labelFontPx
-                }
-                drawContext.canvas.nativeCanvas.drawText(
-                    formatCompactOscillator(macd.currentMacd),
-                    macdLblX,
-                    curMacdY + labelFontPx * 0.35f,
-                    macdTagPaint,
-                )
             }
 
             // Axis dividers
@@ -2440,6 +2571,38 @@ fun ChartCanvas(
                                 maxLines = 1,
                             )
                         }
+                        if (settings.showIchimoku) {
+                            Text(
+                                text = if (compact) "ICHI" else "Ichimoku",
+                                color = chartTextMuted,
+                                style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
+                                maxLines = 1,
+                            )
+                        }
+                        if (settings.showKeltner) {
+                            Text(
+                                text = if (compact) "KC" else "KC 20·2",
+                                color = Color(0xFFD4A373),
+                                style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
+                                maxLines = 1,
+                            )
+                        }
+                        if (settings.showDonchian) {
+                            Text(
+                                text = if (compact) "DC" else "DC 20",
+                                color = Color(0xFF8B95A5),
+                                style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
+                                maxLines = 1,
+                            )
+                        }
+                        settings.customMas.take(if (compact) 2 else 4).forEach { ma ->
+                            Text(
+                                text = ma.label,
+                                color = Color(ma.colorArgb),
+                                style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 if (!settings.collapseChartLegend && compareSeries != null) {
@@ -2507,14 +2670,11 @@ fun ChartCanvas(
             }
         }
 
-        // MACD Sub-pane header with opaque scrim
-        if (showMacd && macdHeightPx > 12f) {
-            val topDp = with(density) { (macdTopPx + 2f).toDp() }
-            val macd = analysis.indicators.macd
+        // Dynamic Extra Sub-pane headers with opaque scrims
+        extraPaneIds.forEachIndexed { panePos, paneId ->
+            if (extraPaneHeightPx <= 12f) return@forEachIndexed
+            val topDp = with(density) { (macdTopPx + panePos * extraPaneHeightPx + 2f).toDp() }
             val liveIdx = activeCandleIdx
-            val curM = macd.macd.getOrNull(liveIdx) ?: macd.currentMacd
-            val curS = macd.signal.getOrNull(liveIdx) ?: macd.currentSignal
-            val curH = macd.histogram.getOrNull(liveIdx) ?: macd.currentHist
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -2525,26 +2685,36 @@ fun ChartCanvas(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (compact) "MACD" else "MACD 12·26·9",
-                    color = chartTextSecondary,
-                    style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
-                )
-                Text(
-                    text = formatCompactOscillator(curM),
-                    color = macdLineColor,
-                    style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.SemiBold),
-                )
-                Text(
-                    text = formatCompactOscillator(curS),
-                    color = macdSignalColor,
-                    style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
-                )
-                Text(
-                    text = formatCompactOscillator(curH),
-                    color = if (curH >= 0.0) bullColor else bearColor,
-                    style = monoTabularStyle.copy(fontSize = if (compact) 8.5.sp else 9.5.sp),
-                )
+                when (paneId) {
+                    "macd" -> {
+                        val macd = analysis.indicators.macd
+                        val curM = macd.macd.getOrNull(liveIdx) ?: macd.currentMacd
+                        val curS = macd.signal.getOrNull(liveIdx) ?: macd.currentSignal
+                        val curH = macd.histogram.getOrNull(liveIdx) ?: macd.currentHist
+                        Text(if (compact) "MACD" else "MACD 12·26·9", color = chartTextSecondary, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
+                        Text(formatCompactOscillator(curM), color = macdLineColor, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.SemiBold))
+                        Text(formatCompactOscillator(curS), color = macdSignalColor, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
+                        Text(formatCompactOscillator(curH), color = if (curH >= 0.0) bullColor else bearColor, style = monoTabularStyle.copy(fontSize = if (compact) 8.5.sp else 9.5.sp))
+                    }
+                    "stoch_rsi" -> {
+                        val sr = analysis.indicators.stochRsi
+                        val curK = sr.k.getOrNull(liveIdx) ?: sr.currentK
+                        val curD = sr.d.getOrNull(liveIdx) ?: sr.currentD
+                        Text(if (compact) "SRSI" else "StochRSI 14·14", color = chartTextSecondary, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
+                        Text(String.format(Locale.US, "%.1f", curK), color = Color(0xFFD4A373), style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.SemiBold))
+                        Text(String.format(Locale.US, "%.1f", curD), color = bbLineColor, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
+                    }
+                    "atr" -> {
+                        val curA = analysis.indicators.atr14.getOrNull(liveIdx) ?: analysis.indicators.atr14.lastOrNull { it != null } ?: 0.0
+                        Text("ATR 14", color = chartTextSecondary, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
+                        Text(formatCompactOscillator(curA), color = Color(0xFFA78BFA), style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.SemiBold))
+                    }
+                    "obv" -> {
+                        val curO = analysis.indicators.obv.getOrNull(liveIdx) ?: analysis.indicators.obv.lastOrNull { it != null }
+                        Text("OBV", color = chartTextSecondary, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
+                        Text(if (curO != null) Formatters.formatVolume(curO) else "—", color = bullColor, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.SemiBold))
+                    }
+                }
             }
         }
 
@@ -2555,7 +2725,7 @@ fun ChartCanvas(
                     .align(Alignment.BottomEnd)
                     .widthIn(min = 44.dp)
                     .heightIn(min = 44.dp)
-                    .clickable {
+                    .flatClickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onUpdateSettings(
                             settings.copy(
@@ -2608,7 +2778,7 @@ fun ChartCanvas(
                     .padding(end = axisRightDp)
                     .widthIn(min = 44.dp)
                     .heightIn(min = 44.dp)
-                    .clickable {
+                    .flatClickable {
                         cancelFling()
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         rightMarginBars = 4.5f
@@ -2653,6 +2823,49 @@ private fun formatCompactOscillator(value: Double): String {
         a == 0.0 -> "0.00"
         else -> String.format(Locale.US, "%.5f", value)
     }
+}
+
+private fun DrawScope.drawBandSeries(
+    upper: List<Double?>,
+    basis: List<Double?>,
+    lower: List<Double?>,
+    color: Color,
+    fillAlpha: Float,
+    firstIdx: Int,
+    lastIdx: Int,
+    fillPath: Path,
+    linePath: Path,
+    barX: (Int) -> Float,
+    priceY: (Double) -> Float,
+) {
+    var runStart = -1
+    for (i in firstIdx..(lastIdx + 1)) {
+        val u = if (i <= lastIdx) upper.getOrNull(i) else null
+        val l = if (i <= lastIdx) lower.getOrNull(i) else null
+        val valid = u != null && l != null && u.isFinite() && l.isFinite()
+        if (valid && runStart < 0) {
+            runStart = i
+        } else if (!valid && runStart >= 0) {
+            val runEnd = i - 1
+            if (runEnd > runStart) {
+                fillPath.reset()
+                for (k in runStart..runEnd) {
+                    val xk = barX(k)
+                    val yk = priceY(upper[k]!!)
+                    if (k == runStart) fillPath.moveTo(xk, yk) else fillPath.lineTo(xk, yk)
+                }
+                for (k in runEnd downTo runStart) {
+                    fillPath.lineTo(barX(k), priceY(lower[k]!!))
+                }
+                fillPath.close()
+                drawPath(path = fillPath, color = color.copy(alpha = fillAlpha))
+            }
+            runStart = -1
+        }
+    }
+    drawLineSeries(upper, color.copy(alpha = 0.65f), 1.4f, firstIdx, lastIdx, linePath, barX, priceY)
+    drawLineSeries(lower, color.copy(alpha = 0.65f), 1.4f, firstIdx, lastIdx, linePath, barX, priceY)
+    drawLineSeries(basis, color.copy(alpha = 0.85f), 1.6f, firstIdx, lastIdx, linePath, barX, priceY)
 }
 
 private fun DrawScope.drawLineSeries(

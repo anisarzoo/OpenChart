@@ -283,6 +283,32 @@ object BackupCodec {
         put("bb", s.showBollinger)
         put("vwap", s.showVwap)
         put("macd", s.showMacd)
+        put("ichimoku", s.showIchimoku)
+        put("keltner", s.showKeltner)
+        put("donchian", s.showDonchian)
+        put("stochRsi", s.showStochRsi)
+        put("atr", s.showAtr)
+        put("obv", s.showObv)
+        if (s.customMas.isNotEmpty()) {
+            put(
+                "customMas",
+                JSONArray().apply {
+                    s.customMas.forEach { ma ->
+                        put(
+                            JSONObject().apply {
+                                put("id", ma.id)
+                                put("type", ma.type.name)
+                                put("period", ma.period.coerceIn(2, 500))
+                                put("color", ma.colorArgb)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        if (s.favoriteIndicators.isNotEmpty()) {
+            put("favIndicators", JSONArray().apply { s.favoriteIndicators.forEach { put(it) } })
+        }
         put("log", s.logarithmic)
         put("collapseLegend", s.collapseChartLegend)
         put("chartType", s.chartType.name)
@@ -367,6 +393,25 @@ object BackupCodec {
                 consensusMode = po.optString("consMode", "balanced"),
             )
         } else IndicatorParams()
+        val customMas = o.optJSONArray("customMas")?.let { arr ->
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val mo = arr.getJSONObject(i)
+                    val t = CustomMaType.entries.firstOrNull { it.name == mo.optString("type") } ?: continue
+                    val period = mo.optInt("period", 20).coerceIn(2, 500)
+                    val id = mo.optString("id").ifBlank { "${t.name}_${period}_$i" }
+                    add(CustomMaConfig(id = id, type = t, period = period, colorArgb = mo.optLong("color", 0xFFD4A373L)))
+                }
+            }
+        }.orEmpty()
+        val favInds = o.optJSONArray("favIndicators")?.let { arr ->
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim()
+                    if (id.isNotEmpty()) add(id)
+                }
+            }
+        }.orEmpty()
         return IndicatorSettings(
             showOrderBlocks = o.optBoolean("ob", true),
             showRsiMulti = o.optBoolean("rsi", true),
@@ -378,6 +423,14 @@ object BackupCodec {
             showBollinger = o.optBoolean("bb", false),
             showVwap = o.optBoolean("vwap", false),
             showMacd = o.optBoolean("macd", false),
+            showIchimoku = o.optBoolean("ichimoku", false),
+            showKeltner = o.optBoolean("keltner", false),
+            showDonchian = o.optBoolean("donchian", false),
+            showStochRsi = o.optBoolean("stochRsi", false),
+            showAtr = o.optBoolean("atr", false),
+            showObv = o.optBoolean("obv", false),
+            customMas = customMas,
+            favoriteIndicators = favInds,
             logarithmic = o.optBoolean("log", false),
             collapseChartLegend = o.optBoolean("collapseLegend", false),
             chartType = ChartType.entries.firstOrNull { it.name == o.optString("chartType") } ?: ChartType.CANDLES,
