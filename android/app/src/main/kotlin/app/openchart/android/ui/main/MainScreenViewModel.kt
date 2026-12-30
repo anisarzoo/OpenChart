@@ -1604,7 +1604,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 pendingPoints = emptyList(),
                 selectedDrawingId = null,
                 drawings = savedDrawings,
-                pineOutputs = if (cached != null && sameMarket && cached.meta.timeframe == it.analysis?.meta?.timeframe) it.pineOutputs else emptyMap(),
+                pineOutputs = if (cached != null && sameMarket && cached.meta.timeframe == it.analysis.meta.timeframe) it.pineOutputs else emptyMap(),
                 canUndoDrawing = drawingUndoStack.isNotEmpty(),
                 canRedoDrawing = drawingRedoStack.isNotEmpty(),
             )
