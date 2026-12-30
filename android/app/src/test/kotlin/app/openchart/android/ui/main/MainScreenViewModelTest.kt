@@ -644,5 +644,22 @@ class MainScreenViewModelTest {
         val defaults = IndicatorSettings()
         assertTrue(!defaults.params.showMitigatedObs)
         assertEquals("balanced", defaults.params.consensusMode)
+        assertTrue(!defaults.showBollinger)
+        assertTrue(!defaults.showVwap)
+        assertTrue(!defaults.showMacd)
+
+        val bundle = IndicatorBundle(
+            ema20 = emptyList(),
+            ema50 = emptyList(),
+            ema200 = emptyList(),
+            supertrend = emptyList(),
+            orderBlocks = OrderBlockSet(5, 3, 3, "wick", emptyList(), emptyList()),
+            rsiMulti = rsi,
+            patterns = emptyList(),
+            consensus = ConsensusSummary("NEUTRAL", "Balanced", 0, 0, 0, null, 0, ActivePosition("FLAT", 0.0, 0.0, 0.0), emptyList(), emptyList()),
+        )
+        assertTrue(bundle.bollinger.upper.isEmpty())
+        assertTrue(bundle.vwap.isEmpty())
+        assertTrue(bundle.macd.macd.isEmpty())
     }
 }

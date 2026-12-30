@@ -322,6 +322,27 @@ internal object JsonParsers {
             signals = signals,
         )
 
+        val bbObj = o.optJSONObject("bollinger")
+        val bollinger = if (bbObj != null) {
+            BollingerSeries(
+                upper = bbObj.optJSONArray("upper")?.let(::parseNullableDoubleList).orEmpty(),
+                basis = bbObj.optJSONArray("basis")?.let(::parseNullableDoubleList).orEmpty(),
+                lower = bbObj.optJSONArray("lower")?.let(::parseNullableDoubleList).orEmpty(),
+            )
+        } else BollingerSeries()
+        val vwap = o.optJSONArray("vwap")?.let(::parseNullableDoubleList).orEmpty()
+        val macdObj = o.optJSONObject("macd")
+        val macd = if (macdObj != null) {
+            MacdResult(
+                macd = macdObj.optJSONArray("macd")?.let(::parseNullableDoubleList).orEmpty(),
+                signal = macdObj.optJSONArray("signal")?.let(::parseNullableDoubleList).orEmpty(),
+                histogram = macdObj.optJSONArray("histogram")?.let(::parseNullableDoubleList).orEmpty(),
+                currentMacd = macdObj.optDouble("current_macd", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                currentSignal = macdObj.optDouble("current_signal", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                currentHist = macdObj.optDouble("current_hist", 0.0).takeIf { it.isFinite() } ?: 0.0,
+            )
+        } else MacdResult()
+
         return IndicatorBundle(
             ema20 = parseNullableDoubleList(o.getJSONArray("ema20")),
             ema50 = parseNullableDoubleList(o.getJSONArray("ema50")),
@@ -331,6 +352,9 @@ internal object JsonParsers {
             rsiMulti = rsiMulti,
             patterns = patterns,
             consensus = consensus,
+            bollinger = bollinger,
+            vwap = vwap,
+            macd = macd,
         )
     }
 

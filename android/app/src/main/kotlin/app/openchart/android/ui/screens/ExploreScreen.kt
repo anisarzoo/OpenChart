@@ -73,6 +73,8 @@ private val EXPLORE_FILTERS = listOf(
     "PREDICTIONS" to "Predictions",
 )
 
+private val POPULAR_CHIPS = listOf("BTC", "ETH", "SOL", "AAPL", "NVDA", "EURUSD", "^GSPC")
+
 @Composable
 fun ExploreScreen(
     query: String,
@@ -82,6 +84,10 @@ fun ExploreScreen(
     error: String?,
     lists: List<WatchlistList>,
     selectedListId: String,
+    recentSearches: List<String> = emptyList(),
+    onRemoveRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
+    onSelectRecentSearch: (String) -> Unit = {},
     onAppear: () -> Unit,
     onQueryChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
@@ -270,6 +276,126 @@ fun ExploreScreen(
         }
 
         HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+        if (query.isBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DvColors.BgCanvas)
+                    .padding(top = 8.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (recentSearches.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "RECENT",
+                            color = DvColors.TextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.7.sp,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onClearRecentSearches)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Clear",
+                                color = DvColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        recentSearches.forEach { term ->
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(DvColors.BgSurface)
+                                    .clickable {
+                                        focusManager.clearFocus()
+                                        onSelectRecentSearch(term)
+                                    }
+                                    .padding(start = 10.dp, end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = term,
+                                    color = DvColors.TextPrimary,
+                                    style = ExploreTabularMono.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onRemoveRecentSearch(term) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CloseIcon(color = DvColors.TextMuted, size = 10.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "POPULAR",
+                    color = DvColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.7.sp,
+                    modifier = Modifier.padding(start = 14.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    POPULAR_CHIPS.forEach { chip ->
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(DvColors.BgElevated)
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    onSelectRecentSearch(chip)
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = chip,
+                                color = DvColors.TextSecondary,
+                                style = ExploreTabularMono.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+        }
         if (loading && hits.isNotEmpty()) {
             LinearProgressIndicator(
                 modifier = Modifier

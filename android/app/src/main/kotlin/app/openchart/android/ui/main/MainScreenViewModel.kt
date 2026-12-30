@@ -87,6 +87,7 @@ data class MainUiState(
     val searchHits: List<SearchHit> = emptyList(),
     val searchLoading: Boolean = false,
     val searchError: String? = null,
+    val recentSearches: List<String> = emptyList(),
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val watchlistSort: WatchlistSort = WatchlistSort.CUSTOM,
     val sparklines: Map<String, List<Double>> = emptyMap(),
@@ -172,6 +173,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val alertHistory = store.loadAlertHistory()
         val toolStyles = store.loadToolStyles()
         val customTimeframes = store.loadCustomTimeframes()
+        val recentSearches = store.loadRecentSearches()
         val initialKey = "$savedSource:${savedSymbol.uppercase()}"
         val initialDrawings = store.loadDrawings(initialKey)
         val cachedQuotes = diskCache.loadQuotes()
@@ -187,6 +189,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 symbol = savedSymbol,
                 timeframe = savedTf,
                 customTimeframes = customTimeframes,
+                recentSearches = recentSearches,
                 analysis = cachedChart,
                 loading = cachedChart == null,
                 lists = lists,
@@ -634,6 +637,30 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(lists = updated) }
     }
 
+    fun reorderEntryInList(listId: String, fromKey: String, toKey: String) {
+        if (fromKey == toKey) return
+        var changed = false
+        val updated = _uiState.value.lists.map { list ->
+            if (list.id != listId) {
+                list
+            } else {
+                val fromIdx = list.items.indexOfFirst { it.key == fromKey }
+                val toIdx = list.items.indexOfFirst { it.key == toKey }
+                if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                    val mutable = list.items.toMutableList()
+                    val moved = mutable.removeAt(fromIdx)
+                    mutable.add(toIdx, moved)
+                    changed = true
+                    list.copy(items = mutable)
+                } else list
+            }
+        }
+        if (changed) {
+            store.saveLists(updated)
+            _uiState.update { it.copy(lists = updated) }
+        }
+    }
+
     fun moveEntryToList(entry: WatchlistEntry, fromListId: String, targetListId: String) {
         if (fromListId == targetListId) return
         val updated = _uiState.value.lists.map { list ->
@@ -742,6 +769,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             watchlistSort = st.watchlistSort,
             priceAlerts = st.priceAlerts,
             notificationPrefs = st.notificationPrefs,
+            customTimeframes = st.customTimeframes,
         )
         return BackupCodec.encode(backup)
     }
@@ -756,6 +784,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             store.saveWatchlistSort(backup.watchlistSort)
             store.savePriceAlerts(backup.priceAlerts)
             store.saveNotificationPrefs(backup.notificationPrefs)
+            store.saveCustomTimeframes(backup.customTimeframes)
             AlertCheckWorker.schedule(getApplication(), backup.notificationPrefs.backgroundChecksEnabled)
 
             val st = _uiState.value
@@ -779,6 +808,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     watchlistSort = backup.watchlistSort,
                     priceAlerts = backup.priceAlerts,
                     notificationPrefs = backup.notificationPrefs,
+                    customTimeframes = backup.customTimeframes,
                     backupStatus = "Backup restored (${backup.lists.size} lists, ${backup.priceAlerts.size} alerts).",
                 )
             }
@@ -1447,7 +1477,38 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
     fun retrySearch() {
         val st = _uiState.value
+        recordRecentSearch(st.searchQuery)
         runSearch(st.searchFilter, st.searchQuery, immediate = true)
+    }
+
+    fun recordRecentSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        val cur = _uiState.value.recentSearches
+        val next = (listOf(trimmed) + cur.filterNot { it.equals(trimmed, ignoreCase = true) }).take(8)
+        if (next != cur) {
+            store.saveRecentSearches(next)
+            _uiState.update { it.copy(recentSearches = next) }
+        }
+    }
+
+    fun removeRecentSearch(query: String) {
+        val next = _uiState.value.recentSearches.filterNot { it.equals(query, ignoreCase = true) }
+        store.saveRecentSearches(next)
+        _uiState.update { it.copy(recentSearches = next) }
+    }
+
+    fun clearRecentSearches() {
+        store.saveRecentSearches(emptyList())
+        _uiState.update { it.copy(recentSearches = emptyList()) }
+    }
+
+    fun selectRecentSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        recordRecentSearch(trimmed)
+        _uiState.update { it.copy(searchQuery = trimmed, searchError = null, searchHits = emptyList()) }
+        runSearch(_uiState.value.searchFilter, trimmed, immediate = true)
     }
 
     fun updateSearchQuery(query: String) {

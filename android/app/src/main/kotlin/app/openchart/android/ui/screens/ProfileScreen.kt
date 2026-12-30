@@ -107,7 +107,13 @@ fun ProfileScreen(
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
+    var showPrivacyLicensesSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.1.0" }
+    }
     var lastCrashLog by remember(showDiagnosticsSheet) { mutableStateOf(CrashLogger.readLastCrash(context)) }
 
     val configuredCount = listOf(
@@ -151,7 +157,7 @@ fun ProfileScreen(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "1.0.0",
+                text = appVersion,
                 color = DvColors.TextMuted,
                 style = ProfileTabularMono.copy(fontSize = 12.sp),
             )
@@ -316,44 +322,56 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(DvColors.BgSurface)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .background(DvColors.BgSurface),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_info),
-                        contentDescription = "About OpenChart",
-                        tint = DvColors.TextMuted,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text("OpenChart", color = DvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Open-source charting", color = DvColors.TextSecondary, fontSize = 11.5.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_info),
+                            contentDescription = "About OpenChart",
+                            tint = DvColors.TextMuted,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("OpenChart", color = DvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Open-source charting", color = DvColors.TextSecondary, fontSize = 11.5.sp)
+                        }
+                        Text(
+                            text = "GPL-3.0",
+                            color = DvColors.TextSecondary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(DvColors.BgElevated)
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
                     }
                     Text(
-                        text = "GPL-3.0",
+                        text = "github.com/anisarzoo/OpenChart",
                         color = DvColors.TextSecondary,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.5.sp,
+                        textDecoration = TextDecoration.Underline,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(DvColors.BgElevated)
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .padding(start = 31.dp)
+                            .clickable { uriHandler.openUri("https://github.com/anisarzoo/OpenChart") },
                     )
                 }
-                Text(
-                    text = "github.com/anisarzoo/OpenChart",
-                    color = DvColors.TextSecondary,
-                    fontSize = 11.5.sp,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier
-                        .padding(start = 31.dp)
-                        .clickable { uriHandler.openUri("https://github.com/anisarzoo/OpenChart") },
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp, modifier = Modifier.padding(start = 52.dp))
+                SettingsRow(
+                    iconRes = R.drawable.ic_info,
+                    title = "Privacy & Licenses",
+                    subtitle = "Local-only data · Zero tracking · Open-source notices",
+                    onClick = { showPrivacyLicensesSheet = true },
                 )
             }
             HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
@@ -405,6 +423,89 @@ fun ProfileScreen(
                 lastCrashLog = null
             },
             onDismiss = { showDiagnosticsSheet = false },
+        )
+    }
+
+    if (showPrivacyLicensesSheet) {
+        PrivacyLicensesSheet(
+            versionName = appVersion,
+            onDismiss = { showPrivacyLicensesSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun PrivacyLicensesSheet(
+    versionName: String,
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    FlatSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SheetHeader(title = "Privacy & Licenses", onAction = onDismiss)
+            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LicenseSection(
+                    heading = "PRIVACY",
+                    body = "OpenChart has no account system, analytics SDKs, advertising, or crash-upload servers. Watchlists, drawings, alerts, custom intervals, and diagnostics stay strictly on this device. Optional API keys are encrypted with Android Keystore and excluded from backups and exports.",
+                )
+                LicenseSection(
+                    heading = "NETWORK REQUESTS",
+                    body = "Market data is fetched directly from public endpoints (Binance, Bybit, OKX, Hyperliquid, Yahoo Finance, and Polymarket) and only from user-configured providers when you add a key (CoinMarketCap, Tiingo, Alpaca, OANDA).",
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                LicenseSection(
+                    heading = "OPEN-SOURCE LICENSE · v$versionName",
+                    body = "Licensed under GNU General Public License v3.0 (GPL-3.0-only). Core charting and market adapters build on upstream open-source DegenView.",
+                )
+                Text(
+                    text = "Source: github.com/anisarzoo/OpenChart",
+                    color = DvColors.TextSecondary,
+                    fontSize = 12.sp,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable {
+                        uriHandler.openUri("https://github.com/anisarzoo/OpenChart")
+                    },
+                )
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                LicenseSection(
+                    heading = "THIRD-PARTY NOTICES",
+                    body = "• Inter & JetBrains Mono — SIL Open Font License 1.1\n" +
+                        "• AndroidX, Jetpack Compose, Glance & WorkManager — Apache License 2.0\n" +
+                        "• Rust crates (ureq, rustls, tungstenite, serde, serde_json, chrono) — MIT / Apache-2.0",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicenseSection(heading: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = heading,
+            color = DvColors.TextMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.7.sp,
+        )
+        Text(
+            text = body,
+            color = DvColors.TextSecondary,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
         )
     }
 }

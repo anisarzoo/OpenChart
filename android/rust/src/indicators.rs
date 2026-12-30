@@ -80,11 +80,31 @@ pub struct IndicatorBundle {
     pub ema20: Vec<Option<f64>>,
     pub ema50: Vec<Option<f64>>,
     pub ema200: Vec<Option<f64>>,
+    pub bollinger: BollingerSeries,
+    pub vwap: Vec<Option<f64>>,
+    pub macd: MacdResult,
     pub supertrend: Vec<SupertrendPoint>,
     pub order_blocks: OrderBlockSet,
     pub rsi_multi: RsiMultiResult,
     pub patterns: Vec<ChartPattern>,
     pub consensus: ConsensusSummary,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BollingerSeries {
+    pub upper: Vec<Option<f64>>,
+    pub basis: Vec<Option<f64>>,
+    pub lower: Vec<Option<f64>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct MacdResult {
+    pub macd: Vec<Option<f64>>,
+    pub signal: Vec<Option<f64>>,
+    pub histogram: Vec<Option<f64>>,
+    pub current_macd: f64,
+    pub current_signal: f64,
+    pub current_hist: f64,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -231,6 +251,9 @@ pub fn compute_all_with_params(candles: &[Kline], params: &IndicatorParams) -> I
     let ema20 = ema(&closes, p.ema_fast);
     let ema50 = ema(&closes, p.ema_mid);
     let ema200 = ema(&closes, p.ema_slow);
+    let bollinger = compute_bollinger(&closes, 20, 2.0);
+    let vwap = compute_session_vwap(candles);
+    let macd = compute_macd_series(&closes, 12, 26, 9);
     let atr14 = atr(candles, 14);
     let supertrend = supertrend_series(candles, p.st_period, p.st_mult);
     let order_blocks = detect_order_blocks(
@@ -250,6 +273,9 @@ pub fn compute_all_with_params(candles: &[Kline], params: &IndicatorParams) -> I
         ema20,
         ema50,
         ema200,
+        bollinger,
+        vwap,
+        macd,
         supertrend,
         order_blocks,
         rsi_multi,
@@ -1807,6 +1833,106 @@ fn compute_volatility_votes(candles: &[Kline]) -> (Vec<i8>, Vec<i8>) {
     (bb, kc)
 }
 
+pub fn compute_bollinger(closes: &[f64], period: usize, mult: f64) -> BollingerSeries {
+    let n = closes.len();
+    let basis = sma(closes, period);
+    let mut upper = vec![None; n];
+    let mut lower = vec![None; n];
+    if period > 0 && n >= period {
+        for i in (period - 1)..n {
+            if let Some(m) = basis[i] {
+                let var = closes[(i + 1 - period)..=i]
+                    .iter()
+                    .map(|c| (c - m).powi(2))
+                    .sum::<f64>()
+                    / period as f64;
+                let sd = var.sqrt();
+                upper[i] = Some(m + mult * sd);
+                lower[i] = Some(m - mult * sd);
+            }
+        }
+    }
+    BollingerSeries { upper, basis, lower }
+}
+
+/// UTC session-anchored VWAP (resets each UTC calendar day for intraday bars, cumulative otherwise).
+pub fn compute_session_vwap(candles: &[Kline]) -> Vec<Option<f64>> {
+    const DAY_MS: i64 = 86_400_000;
+    let n = candles.len();
+    let mut out = vec![None; n];
+    if n == 0 {
+        return out;
+    }
+    let avg_step = if n >= 2 {
+        (candles[n - 1].open_time - candles[0].open_time).max(0) / (n as i64 - 1)
+    } else {
+        DAY_MS
+    };
+    let anchor_daily = avg_step < DAY_MS;
+    let mut cum_pv = 0.0;
+    let mut cum_v = 0.0;
+    let mut last_day: Option<i64> = None;
+
+    for i in 0..n {
+        let c = &candles[i];
+        let day = c.open_time.div_euclid(DAY_MS);
+        if anchor_daily && last_day != Some(day) {
+            cum_pv = 0.0;
+            cum_v = 0.0;
+            last_day = Some(day);
+        }
+        let vol = c.volume.max(0.0);
+        let hlc3 = (c.high + c.low + c.close) / 3.0;
+        if vol.is_finite() && hlc3.is_finite() {
+            cum_pv += hlc3 * vol;
+            cum_v += vol;
+        }
+        if cum_v > 1e-12 {
+            out[i] = Some(cum_pv / cum_v);
+        }
+    }
+    out
+}
+
+pub fn compute_macd_series(closes: &[f64], fast_len: usize, slow_len: usize, sig_len: usize) -> MacdResult {
+    let n = closes.len();
+    let e_fast = ema(closes, fast_len);
+    let e_slow = ema(closes, slow_len);
+    let mut macd_opt = vec![None; n];
+    let mut macd_vals = vec![0.0; n];
+    let mut valid_start = None;
+    for i in 0..n {
+        if let (Some(a), Some(b)) = (e_fast[i], e_slow[i]) {
+            let m = a - b;
+            macd_opt[i] = Some(m);
+            macd_vals[i] = m;
+            if valid_start.is_none() {
+                valid_start = Some(i);
+            }
+        }
+    }
+    let mut signal = vec![None; n];
+    let mut histogram = vec![None; n];
+    if let Some(start) = valid_start {
+        let sig = ema(&macd_vals[start..], sig_len);
+        for i in start..n {
+            if let (Some(m), Some(s)) = (macd_opt[i], sig[i - start]) {
+                signal[i] = Some(s);
+                histogram[i] = Some(m - s);
+            }
+        }
+    }
+    let last = n.saturating_sub(1);
+    MacdResult {
+        current_macd: macd_opt.get(last).and_then(|v| *v).unwrap_or(0.0),
+        current_signal: signal.get(last).and_then(|v| *v).unwrap_or(0.0),
+        current_hist: histogram.get(last).and_then(|v| *v).unwrap_or(0.0),
+        macd: macd_opt,
+        signal,
+        histogram,
+    }
+}
+
 fn compute_macd_votes(closes: &[f64]) -> Vec<i8> {
     let n = closes.len();
     let e12 = ema(closes, 12);
@@ -2206,6 +2332,47 @@ mod tests {
         let st = supertrend_series(&candles, 10, 3.0);
         let first_idx = st.iter().position(|p| p.value.is_some()).unwrap();
         assert_eq!(st[first_idx].direction, -1, "Supertrend seed matches TradingView initial direction");
+    }
+
+    #[test]
+    fn bollinger_vwap_and_macd_compute_correctly() {
+        let up = synthetic_trend(80, 100.0, 0.5, true);
+        let bundle = compute_all(&up);
+        let last = up.len() - 1;
+        let u = bundle.bollinger.upper[last].unwrap();
+        let b = bundle.bollinger.basis[last].unwrap();
+        let l = bundle.bollinger.lower[last].unwrap();
+        assert!(u >= b && b >= l);
+
+        // Zero-volume series produces None VWAP everywhere
+        let zv = synthetic_trend(30, 50.0, 0.2, false);
+        assert!(compute_session_vwap(&zv).iter().all(|v| v.is_none()));
+
+        // Intraday VWAP resets on UTC day boundary
+        let day0 = (1_700_000_000_000_i64 / 86_400_000) * 86_400_000;
+        let mut day_bars = Vec::new();
+        for i in 0..4 {
+            day_bars.push(Kline {
+                open_time: day0 + (20 + i) * 3_600_000,
+                close_time: day0 + (21 + i) * 3_600_000 - 1,
+                open: 10.0, high: 12.0, low: 9.0, close: 12.0, volume: 100.0,
+            });
+        }
+        // Jump to next UTC midnight (day0 + 24h)
+        let day1 = day0 + 86_400_000;
+        day_bars.push(Kline {
+            open_time: day1,
+            close_time: day1 + 3_599_999,
+            open: 50.0, high: 53.0, low: 47.0, close: 50.0, volume: 100.0,
+        });
+        let vwap = compute_session_vwap(&day_bars);
+        assert!((vwap[4].unwrap() - 50.0).abs() < 1e-9, "VWAP must reset to new day's hlc3");
+
+        // MACD histogram == macd - signal
+        let m = bundle.macd.macd[last].unwrap();
+        let s = bundle.macd.signal[last].unwrap();
+        let h = bundle.macd.histogram[last].unwrap();
+        assert!((h - (m - s)).abs() < 1e-9);
     }
 }
 

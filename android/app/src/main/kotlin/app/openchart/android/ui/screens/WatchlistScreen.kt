@@ -13,6 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,8 +47,10 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +64,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -109,6 +115,7 @@ fun WatchlistScreen(
     onMoveEntry: (WatchlistEntry, listId: String, delta: Int) -> Unit,
     onMoveEntryToEdge: (WatchlistEntry, listId: String, toTop: Boolean) -> Unit = { _, _, _ -> },
     onMoveEntryToList: (WatchlistEntry, fromListId: String, targetListId: String) -> Unit = { _, _, _ -> },
+    onReorderEntry: (listId: String, fromKey: String, toKey: String) -> Unit = { _, _, _ -> },
     onOpenPriceAlert: (WatchlistEntry, currentPrice: Double?) -> Unit,
     onCreateList: (String) -> Unit,
     onRenameList: (id: String, name: String) -> Unit,
@@ -123,6 +130,10 @@ fun WatchlistScreen(
     var showManageLists by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var menuEntry by remember { mutableStateOf<WatchlistEntry?>(null) }
+    var reorderMode by remember(selectedListId, sortMode) { mutableStateOf(false) }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var draggingOffsetY by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableFloatStateOf(0f) }
 
     val rawItems: List<WatchlistEntry> = remember(lists, selectedListId) {
         if (selectedListId == "FLAGGED") {
@@ -134,6 +145,17 @@ fun WatchlistScreen(
     val displayedItems: List<WatchlistEntry> = remember(rawItems, quotes, sortMode) {
         WatchlistSorter.sort(rawItems, quotes, sortMode)
     }
+    val canReorder = selectedListId != "FLAGGED" && sortMode == WatchlistSort.CUSTOM && displayedItems.size >= 2
+    LaunchedEffect(canReorder) {
+        if (!canReorder && reorderMode) {
+            reorderMode = false
+            draggingKey = null
+            draggingOffsetY = 0f
+        }
+    }
+    val latestDisplayedItems by rememberUpdatedState(displayedItems)
+    val latestOnReorderEntry by rememberUpdatedState(onReorderEntry)
+    val latestSelectedListId by rememberUpdatedState(selectedListId)
     val quotesMissing = displayedItems.isNotEmpty() && displayedItems.none { quotes.containsKey(it.key) } && !quotesRefreshing
     val currentTitle = if (selectedListId == "FLAGGED") {
         "Flagged"
@@ -331,6 +353,32 @@ fun WatchlistScreen(
                     }
                 }
             }
+            if (canReorder) {
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            reorderMode = !reorderMode
+                            draggingKey = null
+                            draggingOffsetY = 0f
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (reorderMode) DvColors.BgHover else Color.Transparent)
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DragGripGlyph(
+                            color = if (reorderMode) DvColors.TextPrimary else DvColors.TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .width(1.dp)
@@ -353,6 +401,43 @@ fun WatchlistScreen(
         }
 
         HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+        if (reorderMode && canReorder) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DvColors.BgElevated)
+                    .padding(start = 14.dp, end = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Drag handles to reorder",
+                    color = DvColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            reorderMode = false
+                            draggingKey = null
+                            draggingOffsetY = 0f
+                        }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Done",
+                        color = DvColors.TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+        }
         if (quotesRefreshing) {
             LinearProgressIndicator(
                 modifier = Modifier
@@ -477,6 +562,102 @@ fun WatchlistScreen(
                         val quote = quotes[entry.key]
                         val spark = sparklines[entry.key]
                         val isActive = entry.key == activeMarketKey
+                        val isDraggingThis = reorderMode && draggingKey == entry.key
+
+                        if (reorderMode && canReorder) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDraggingThis) 1f else 0f)
+                                    .graphicsLayer {
+                                        translationY = if (isDraggingThis) draggingOffsetY else 0f
+                                    }
+                                    .onSizeChanged { if (it.height > 0) rowHeightPx = it.height.toFloat() }
+                                    .background(if (isDraggingThis) DvColors.BgElevated else DvColors.BgCanvas)
+                                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    TickerLogo(
+                                        sourceSlug = entry.sourceSlug,
+                                        symbol = entry.symbol,
+                                        size = 32.dp,
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = entry.symbol,
+                                            color = DvColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = entry.sourceName,
+                                            color = DvColors.TextSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .pointerInput(entry.key) {
+                                            detectVerticalDragGestures(
+                                                onDragStart = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    draggingKey = entry.key
+                                                    draggingOffsetY = 0f
+                                                },
+                                                onDragEnd = {
+                                                    draggingKey = null
+                                                    draggingOffsetY = 0f
+                                                },
+                                                onDragCancel = {
+                                                    draggingKey = null
+                                                    draggingOffsetY = 0f
+                                                },
+                                                onVerticalDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    draggingOffsetY += dragAmount
+                                                    val step = rowHeightPx.coerceAtLeast(48f)
+                                                    val itemsNow = latestDisplayedItems
+                                                    val curIdx = itemsNow.indexOfFirst { it.key == entry.key }
+                                                    if (curIdx >= 0) {
+                                                        if (draggingOffsetY > step * 0.55f && curIdx < itemsNow.lastIndex) {
+                                                            val targetKey = itemsNow[curIdx + 1].key
+                                                            draggingOffsetY -= step
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            latestOnReorderEntry(latestSelectedListId, entry.key, targetKey)
+                                                        } else if (draggingOffsetY < -step * 0.55f && curIdx > 0) {
+                                                            val targetKey = itemsNow[curIdx - 1].key
+                                                            draggingOffsetY += step
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            latestOnReorderEntry(latestSelectedListId, entry.key, targetKey)
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    DragGripGlyph(
+                                        color = if (isDraggingThis) DvColors.TextPrimary else DvColors.TextSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                            return@items
+                        }
+
                         val dismissState = rememberSwipeToDismissBoxState()
 
                         // Refined subtle tick flash (smooth decay, never garish)
@@ -795,5 +976,27 @@ private fun SparklineMini(
             color = lineCol,
             style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+    }
+}
+
+@Composable
+private fun DragGripGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.6.dp.toPx()
+        val left = size.width * 0.14f
+        val right = size.width * 0.86f
+        for (frac in listOf(0.28f, 0.50f, 0.72f)) {
+            val y = size.height * frac
+            drawLine(
+                color = color,
+                start = Offset(left, y),
+                end = Offset(right, y),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }

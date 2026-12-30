@@ -386,6 +386,7 @@ fun MainScreen(
                                     onMoveEntry = viewModel::moveEntryInList,
                                     onMoveEntryToEdge = viewModel::moveEntryToEdge,
                                     onMoveEntryToList = viewModel::moveEntryToList,
+                                    onReorderEntry = viewModel::reorderEntryInList,
                                     onOpenPriceAlert = { entry, price ->
                                         alertDraft = AlertDraft(entry.sourceSlug, entry.symbol, price)
                                     },
@@ -487,12 +488,19 @@ fun MainScreen(
                                     error = state.searchError,
                                     lists = state.lists,
                                     selectedListId = state.selectedListId,
+                                    recentSearches = state.recentSearches,
+                                    onRemoveRecentSearch = viewModel::removeRecentSearch,
+                                    onClearRecentSearches = viewModel::clearRecentSearches,
+                                    onSelectRecentSearch = viewModel::selectRecentSearch,
                                     onAppear = viewModel::openSearchSheet,
                                     onQueryChange = viewModel::updateSearchQuery,
                                     onFilterChange = viewModel::updateSearchFilter,
                                     onRetry = viewModel::retrySearch,
                                     onOpenProfile = { viewModel.selectTab(AppTab.PROFILE) },
-                                    onSelectHit = { hit -> viewModel.selectMarket(hit.sourceSlug, hit.fullSymbol) },
+                                    onSelectHit = { hit ->
+                                        viewModel.recordRecentSearch(state.searchQuery)
+                                        viewModel.selectMarket(hit.sourceSlug, hit.fullSymbol)
+                                    },
                                     onToggleHitInList = viewModel::toggleHitInList,
                                 )
                             }
@@ -569,6 +577,7 @@ fun MainScreen(
             onFilterChange = viewModel::updateSearchFilter,
             onRetry = viewModel::retrySearch,
             onSelectHit = { hit ->
+                viewModel.recordRecentSearch(state.searchQuery)
                 when (searchMode) {
                     "compare" -> viewModel.setCompareMarket(hit.sourceSlug, hit.fullSymbol)
                     "secondary" -> viewModel.selectSecondaryMarket(hit.sourceSlug, hit.fullSymbol)
@@ -834,6 +843,20 @@ private fun ChartTabView(
                     patterns = ind.patterns.filter { p -> p.segments.all { it.toIdx <= end && it.fromIdx <= end } },
                     consensus = ind.consensus.copy(
                         signals = ind.consensus.signals.filter { it.index <= end },
+                    ),
+                    bollinger = ind.bollinger.copy(
+                        upper = ind.bollinger.upper.take(end + 1),
+                        basis = ind.bollinger.basis.take(end + 1),
+                        lower = ind.bollinger.lower.take(end + 1),
+                    ),
+                    vwap = ind.vwap.take(end + 1),
+                    macd = ind.macd.copy(
+                        macd = ind.macd.macd.take(end + 1),
+                        signal = ind.macd.signal.take(end + 1),
+                        histogram = ind.macd.histogram.take(end + 1),
+                        currentMacd = ind.macd.macd.getOrNull(end) ?: ind.macd.currentMacd,
+                        currentSignal = ind.macd.signal.getOrNull(end) ?: ind.macd.currentSignal,
+                        currentHist = ind.macd.histogram.getOrNull(end) ?: ind.macd.currentHist,
                     ),
                 ),
             )

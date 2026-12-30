@@ -13,6 +13,7 @@ data class OpenChartBackup(
     val watchlistSort: WatchlistSort,
     val priceAlerts: List<PriceAlert>,
     val notificationPrefs: NotificationPrefs = NotificationPrefs(),
+    val customTimeframes: List<String> = emptyList(),
 )
 
 object BackupCodec {
@@ -29,6 +30,7 @@ object BackupCodec {
             put("drawingPrefs", encodeDrawingPrefs(backup.drawingPrefs))
             put("alerts", encodeAlerts(backup.priceAlerts))
             put("notificationPrefs", encodeNotificationPrefs(backup.notificationPrefs))
+            put("customTimeframes", JSONArray().apply { backup.customTimeframes.forEach { put(it) } })
             val drawingsObj = JSONObject()
             for ((marketKey, list) in backup.drawingsByMarket) {
                 if (list.isNotEmpty()) {
@@ -55,6 +57,14 @@ object BackupCodec {
         val watchlistSort = WatchlistSort.entries.firstOrNull { it.name == root.optString("watchlistSort") } ?: WatchlistSort.CUSTOM
         val alerts = root.optJSONArray("alerts")?.let(::decodeAlerts).orEmpty()
         val notificationPrefs = root.optJSONObject("notificationPrefs")?.let(::decodeNotificationPrefs) ?: NotificationPrefs()
+        val customTimeframes = root.optJSONArray("customTimeframes")?.let { arr ->
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val tf = arr.optString(i).trim()
+                    if (tf.isNotEmpty()) add(tf)
+                }
+            }.distinct().take(12)
+        }.orEmpty()
         val drawingsByMarket = mutableMapOf<String, List<ChartDrawing>>()
         val dObj = root.optJSONObject("drawingsByMarket")
         if (dObj != null) {
@@ -75,6 +85,7 @@ object BackupCodec {
             watchlistSort = watchlistSort,
             priceAlerts = alerts,
             notificationPrefs = notificationPrefs,
+            customTimeframes = customTimeframes,
         )
     }
 
@@ -269,6 +280,9 @@ object BackupCodec {
         put("emas", s.showEmas)
         put("supertrend", s.showSupertrend)
         put("volume", s.showVolume)
+        put("bb", s.showBollinger)
+        put("vwap", s.showVwap)
+        put("macd", s.showMacd)
         put("log", s.logarithmic)
         put("collapseLegend", s.collapseChartLegend)
         put("chartType", s.chartType.name)
@@ -361,6 +375,9 @@ object BackupCodec {
             showEmas = o.optBoolean("emas", false),
             showSupertrend = o.optBoolean("supertrend", false),
             showVolume = o.optBoolean("volume", true),
+            showBollinger = o.optBoolean("bb", false),
+            showVwap = o.optBoolean("vwap", false),
+            showMacd = o.optBoolean("macd", false),
             logarithmic = o.optBoolean("log", false),
             collapseChartLegend = o.optBoolean("collapseLegend", false),
             chartType = ChartType.entries.firstOrNull { it.name == o.optString("chartType") } ?: ChartType.CANDLES,

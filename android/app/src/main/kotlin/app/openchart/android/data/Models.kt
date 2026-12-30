@@ -340,6 +340,23 @@ data class CompareSeries(
 )
 
 @Immutable
+data class BollingerSeries(
+    val upper: List<Double?> = emptyList(),
+    val basis: List<Double?> = emptyList(),
+    val lower: List<Double?> = emptyList(),
+)
+
+@Immutable
+data class MacdResult(
+    val macd: List<Double?> = emptyList(),
+    val signal: List<Double?> = emptyList(),
+    val histogram: List<Double?> = emptyList(),
+    val currentMacd: Double = 0.0,
+    val currentSignal: Double = 0.0,
+    val currentHist: Double = 0.0,
+)
+
+@Immutable
 data class IndicatorBundle(
     val ema20: List<Double?>,
     val ema50: List<Double?>,
@@ -349,6 +366,9 @@ data class IndicatorBundle(
     val rsiMulti: RsiMultiResult,
     val patterns: List<ChartPattern>,
     val consensus: ConsensusSummary,
+    val bollinger: BollingerSeries = BollingerSeries(),
+    val vwap: List<Double?> = emptyList(),
+    val macd: MacdResult = MacdResult(),
 )
 
 @Immutable
@@ -505,6 +525,9 @@ data class IndicatorSettings(
     val showEmas: Boolean = false,
     val showSupertrend: Boolean = false,
     val showVolume: Boolean = true,
+    val showBollinger: Boolean = false,
+    val showVwap: Boolean = false,
+    val showMacd: Boolean = false,
     val logarithmic: Boolean = false,
     val collapseChartLegend: Boolean = false,
     val chartType: ChartType = ChartType.CANDLES,

@@ -121,6 +121,27 @@ class WatchlistStore(context: Context) {
         prefs.edit().putString(KEY_CUSTOM_TIMEFRAMES, arr.toString()).apply()
     }
 
+    fun loadRecentSearches(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_SEARCHES, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val q = arr.optString(i).trim()
+                    if (q.isNotEmpty()) add(q)
+                }
+            }.distinct().take(MAX_RECENT_SEARCHES)
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveRecentSearches(queries: List<String>) {
+        val arr = JSONArray()
+        for (q in queries.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_RECENT_SEARCHES)) {
+            arr.put(q)
+        }
+        prefs.edit().putString(KEY_RECENT_SEARCHES, arr.toString()).apply()
+    }
+
     fun loadIndicatorSettings(): IndicatorSettings {
         val typeName = prefs.getString("ind_chart_type", ChartType.CANDLES.name)
         val chartType = ChartType.entries.firstOrNull { it.name == typeName } ?: ChartType.CANDLES
@@ -173,6 +194,9 @@ class WatchlistStore(context: Context) {
             showEmas = prefs.getBoolean("ind_emas", false),
             showSupertrend = prefs.getBoolean("ind_supertrend", false),
             showVolume = prefs.getBoolean("ind_volume", true),
+            showBollinger = prefs.getBoolean("ind_bb", false),
+            showVwap = prefs.getBoolean("ind_vwap", false),
+            showMacd = prefs.getBoolean("ind_macd", false),
             logarithmic = prefs.getBoolean("ind_log", false),
             collapseChartLegend = prefs.getBoolean("ind_collapse_legend", false),
             chartType = chartType,
@@ -192,6 +216,9 @@ class WatchlistStore(context: Context) {
             .putBoolean("ind_emas", settings.showEmas)
             .putBoolean("ind_supertrend", settings.showSupertrend)
             .putBoolean("ind_volume", settings.showVolume)
+            .putBoolean("ind_bb", settings.showBollinger)
+            .putBoolean("ind_vwap", settings.showVwap)
+            .putBoolean("ind_macd", settings.showMacd)
             .putBoolean("ind_log", settings.logarithmic)
             .putBoolean("ind_collapse_legend", settings.collapseChartLegend)
             .putString("ind_chart_type", settings.chartType.name)
@@ -622,7 +649,9 @@ class WatchlistStore(context: Context) {
         private const val KEY_ALERT_HISTORY = "alert_history_v1"
         private const val KEY_SIGNAL_DEDUP = "signal_dedup_v1"
         private const val KEY_CUSTOM_TIMEFRAMES = "custom_timeframes_v1"
+        private const val KEY_RECENT_SEARCHES = "recent_searches_v1"
         private const val MAX_CUSTOM_TIMEFRAMES = 12
+        private const val MAX_RECENT_SEARCHES = 8
         private const val MAX_ALERT_HISTORY = 100
 
         val DEFAULT_LISTS = listOf(

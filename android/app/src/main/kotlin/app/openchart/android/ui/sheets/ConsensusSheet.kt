@@ -181,6 +181,20 @@ fun IndicatorsSheet(
                 HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
 
                 ToggleRow(
+                    title = "Bollinger Bands (20, 2.0)",
+                    subtitle = "SMA basis & 2σ volatility envelope",
+                    checked = settings.showBollinger,
+                ) { onSettingsChange(settings.copy(showBollinger = it)) }
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+
+                ToggleRow(
+                    title = "VWAP (Session)",
+                    subtitle = "UTC-day anchored volume-weighted price",
+                    checked = settings.showVwap,
+                ) { onSettingsChange(settings.copy(showVwap = it)) }
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+
+                ToggleRow(
                     title = "Volume",
                     subtitle = "Lower bar histogram",
                     checked = settings.showVolume,
@@ -205,6 +219,13 @@ fun IndicatorsSheet(
                         IntStepper("Oversold", draftParams.rsiOversold.toInt(), 5, 45) { draftParams = draftParams.copy(rsiOversold = it.toDouble()) }
                     }
                 }
+                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+
+                ToggleRow(
+                    title = "MACD (12, 26, 9)",
+                    subtitle = "Momentum line, signal & histogram pane",
+                    checked = settings.showMacd,
+                ) { onSettingsChange(settings.copy(showMacd = it)) }
                 HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
 
                 ToggleRow(
