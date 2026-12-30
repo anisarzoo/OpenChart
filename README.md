@@ -13,11 +13,20 @@
 
 <p align="center">
   <a href="https://github.com/anisarzoo/OpenChart/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/anisarzoo/OpenChart/actions/workflows/ci.yml/badge.svg" /></a>
+  <a href="https://github.com/anisarzoo/OpenChart/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/anisarzoo/OpenChart?label=Release&color=2f3644" /></a>
   <a href="LICENSE.md"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0--only-2f3644.svg" /></a>
   <img alt="Platform: Android" src="https://img.shields.io/badge/Platform-Android%20(arm64%20%7C%20x86__64)-2f3644.svg" />
   <img alt="Core: Rust JNI" src="https://img.shields.io/badge/Core-Rust%20JNI-2f3644.svg" />
   <img alt="UI: Jetpack Compose" src="https://img.shields.io/badge/UI-Jetpack%20Compose-2f3644.svg" />
 </p>
+
+## Install
+
+Download the latest signed APK from [**GitHub Releases → Latest**](https://github.com/anisarzoo/OpenChart/releases/latest):
+
+1. Open the link above on your Android phone (Android 8.0+, `arm64-v8a` or `x86_64`).
+2. Download `OpenChart-v*.apk` and tap to install (allow *"Install unknown apps"* for your browser or Files app if prompted).
+3. *(Optional)* Add `https://github.com/anisarzoo/OpenChart` to [**Obtainium**](https://github.com/ImranR98/Obtainium) for automatic update notifications on new releases.
 
 ---
 
@@ -45,7 +54,11 @@
 - **2-Chart Split View (Landscape & Portrait):**
   - Independent symbols and timeframes per pane, synced cross-pane crosshair & OHLCV readout, live updates on both panes, and pixel-aligned compact pane headers.
 - **Multi-list Watchlists & Live Streaming:**
-  - Custom lists/categories, flagged symbols, drag/reorder, 24h sparklines, sorting, and live Binance Spot & Futures WebSocket mini-ticker streaming.
+  - Custom lists/categories, pinned `+` new-list button, flagged symbols, drag-to-reorder mode, one-tap Move/Copy to List, Move to Top/Bottom, 24h sparklines, sorting, and live Binance Spot & Futures WebSocket mini-ticker streaming.
+- **Native Pine Script v6 Engine & Searchable Indicator Catalog:**
+  - Pure-Rust Pine v6 compiler/runtime (`crates/pine`) with **21 bundled open-source `.pine` indicators** (`ADX/DMI`, `Aroon`, `ATR`, `Awesome Oscillator`, `CCI`, `CMF`, `Donchian`, `Ichimoku`, `Keltner`, `LinReg Bands`, `MACD`, `MFI`, `MA Ribbon`, `OBV`, `Parabolic SAR`, `RSI`, `Stochastic`, `Stoch RSI`, `VWAP`, `Williams Fractals`, `Williams %R`), plus a built-in **`+ New Script`** editor with live line-numbered `Check` and auto-generated `input.*` settings.
+  - Searchable `Indicators` sheet with categories, favorites, **Bollinger Bands**, **Session VWAP**, **MACD**, **Ichimoku Cloud**, **Keltner**, **Donchian**, **Stochastic RSI**, **ATR (14)**, **OBV**, and multi-instance custom **SMA / EMA / WMA** moving averages.
+  - Seconds (`1s`–`30s`) and custom intervals (`Add custom interval`), bounded fast search, Explore recent/popular chips, smooth zero-flicker timeframe switching, and flat press feedback across all controls.
 - **25 TradingView-style Drawing Tools:**
   - *Trend:* Trendline, Horizontal Ray, Horizontal Line, Vertical Line, Cross Line, Ray, Extended Line, Info Line, Parallel Channel
   - *Fib:* Fib Retracement & Fib Extension (shaded zones, ratio + price labels, optional `1.272` / `1.618` targets)
@@ -61,7 +74,7 @@
 
 ## Repository Layout
 
-- `crates/market-core`, `crates/market`, `crates/chart-core` — pure Rust market types, venue adapters, and chart-axis arithmetic (originating from [DegenView](https://github.com/degenview/degenview)).
+- `crates/market-core`, `crates/market`, `crates/chart-core`, `crates/pine` — pure Rust market types, venue adapters, chart-axis arithmetic, and Pine Script v6 engine (originating from [DegenView](https://github.com/degenview/degenview)).
 - `android/rust/` — Rust JNI bridge (`libopenchart_android.so`) with TLS WebSocket/HTTP transport, live streams, and technical indicator calculations.
 - `android/app/` — Native Android app (`app.openchart.android`) built with Kotlin, Jetpack Compose, Material 3, WorkManager, and Jetpack Glance.
 
