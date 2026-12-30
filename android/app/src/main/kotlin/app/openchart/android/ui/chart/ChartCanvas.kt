@@ -82,6 +82,7 @@ import app.openchart.android.data.DrawingPreferences
 import app.openchart.android.data.GridMode
 import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.data.MagnetMode
+import app.openchart.android.data.PineRunOutput
 import app.openchart.android.data.PriceAlert
 import app.openchart.android.data.PriceMark
 import app.openchart.android.data.PriceScaleMode
@@ -139,6 +140,7 @@ fun ChartCanvas(
     onLoadOlderHistory: () -> Unit = {},
     compareSeries: CompareSeries? = null,
     onClearCompare: () -> Unit = {},
+    pineOutputs: List<PineRunOutput> = emptyList(),
     externalCrosshairTimeMs: Long? = null,
     onCrosshairTimeChanged: (Long?) -> Unit = {},
     onPaneFocused: () -> Unit = {},
@@ -262,12 +264,19 @@ fun ChartCanvas(
     val showAtr = settings.showAtr
     val showObv = settings.showObv
     val style = settings.style
-    val extraPaneIds = remember(showMacd, showStochRsi, showAtr, showObv) {
-        buildList(4) {
+    val pineOverlayOutputs = remember(pineOutputs) {
+        pineOutputs.filter { it.ok && (it.overlay || it.plots.any { p -> p.forceOverlay }) }
+    }
+    val pinePaneOutputs = remember(pineOutputs) {
+        pineOutputs.filter { it.ok && !it.overlay && (it.plots.any { p -> !p.forceOverlay } || it.hlines.isNotEmpty()) }
+    }
+    val extraPaneIds = remember(showMacd, showStochRsi, showAtr, showObv, pinePaneOutputs) {
+        buildList(8) {
             if (showMacd) add("macd")
             if (showStochRsi) add("stoch_rsi")
             if (showAtr) add("atr")
             if (showObv) add("obv")
+            pinePaneOutputs.forEach { add("pine:${it.scriptId}") }
         }
     }
     val rsiCollapsedPx = with(density) { 26.dp.toPx() }
@@ -927,6 +936,113 @@ fun ChartCanvas(
                 if (customMaSeries.isNotEmpty()) {
                     for ((cfg, vals) in customMaSeries) {
                         drawLineSeries(vals, Color(cfg.colorArgb), 2.0f, firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                    }
+                }
+                if (pineOverlayOutputs.isNotEmpty()) {
+                    for (scriptOut in pineOverlayOutputs) {
+                        if (scriptOut.overlay) {
+                            for (b in scriptOut.boxes) {
+                                val x1 = barCenterX(b.left.coerceIn(0, candles.lastIndex))
+                                val x2 = barCenterX(b.right.coerceIn(0, candles.lastIndex))
+                                val y1 = priceToY(b.top)
+                                val y2 = priceToY(b.bottom)
+                                val bg = Color(b.bgArgb)
+                                if (bg.alpha > 0.005f) {
+                                    drawRect(
+                                        color = bg,
+                                        topLeft = Offset(min(x1, x2), min(y1, y2)),
+                                        size = Size(abs(x2 - x1).coerceAtLeast(1f), abs(y2 - y1).coerceAtLeast(1f)),
+                                    )
+                                }
+                                val br = Color(b.borderArgb)
+                                if (br.alpha > 0.005f) {
+                                    drawRect(
+                                        color = br,
+                                        topLeft = Offset(min(x1, x2), min(y1, y2)),
+                                        size = Size(abs(x2 - x1).coerceAtLeast(1f), abs(y2 - y1).coerceAtLeast(1f)),
+                                        style = Stroke(width = 1.2f),
+                                    )
+                                }
+                            }
+                            for (ln in scriptOut.lines) {
+                                val x1 = barCenterX(ln.x1.coerceIn(0, candles.lastIndex))
+                                val x2 = barCenterX(ln.x2.coerceIn(0, candles.lastIndex))
+                                drawLine(
+                                    color = Color(ln.colorArgb),
+                                    start = Offset(x1, priceToY(ln.y1)),
+                                    end = Offset(x2, priceToY(ln.y2)),
+                                    strokeWidth = ln.width.toFloat().coerceIn(1f, 4f),
+                                    pathEffect = if (ln.dashed) dashEffect else null,
+                                )
+                            }
+                            for (hl in scriptOut.hlines) {
+                                val hy = priceToY(hl.value)
+                                if (hy in 2f..(mainHeightPx - 2f)) {
+                                    drawLine(Color(hl.colorArgb), Offset(0f, hy), Offset(plotW, hy), strokeWidth = hl.width.toFloat().coerceIn(1f, 3f), pathEffect = if (hl.dashed) dashEffect else null)
+                                }
+                            }
+                        }
+                        for (plot in scriptOut.plots) {
+                            if (!scriptOut.overlay && !plot.forceOverlay) continue
+                            val baseColor = Color(plot.colorArgb)
+                            if (plot.style == "circles" || plot.style == "cross") {
+                                for (i in firstVisibleIdx..lastVisibleIdx) {
+                                    val v = plot.values.getOrNull(i) ?: continue
+                                    val c = plot.colorsArgb.getOrNull(i)?.let { Color(it) } ?: baseColor
+                                    drawCircle(c, radius = (plot.lineWidth + 1.2f).coerceIn(2.2f, 5f), center = Offset(barCenterX(i), priceToY(v)))
+                                }
+                            } else {
+                                drawLineSeries(plot.values, baseColor, plot.lineWidth.toFloat().coerceIn(1.2f, 4f), firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::priceToY)
+                            }
+                        }
+                        if (scriptOut.overlay) {
+                            for (mk in scriptOut.markers) {
+                                val mCol = Color(mk.colorArgb)
+                                mk.indices.forEachIndexed { pos, idx ->
+                                    if (idx in firstVisibleIdx..lastVisibleIdx) {
+                                        val c = candles[idx]
+                                        val my = when (mk.location) {
+                                            "above" -> (priceToY(c.high) - 12f * density.density).safeCoerceIn(8f, mainHeightPx - 8f)
+                                            "below" -> (priceToY(c.low) + 12f * density.density).safeCoerceIn(8f, mainHeightPx - 8f)
+                                            else -> mk.prices.getOrNull(pos)?.let(::priceToY) ?: priceToY(c.close)
+                                        }
+                                        val mx = barCenterX(idx)
+                                        if (!mk.text.isNullOrBlank()) {
+                                            drawPillAvoidOverlap(
+                                                text = mk.text,
+                                                centerX = mx,
+                                                preferredY = my,
+                                                dir = if (mk.location == "below") 1f else -1f,
+                                                plotWidth = plotW,
+                                                minY = 6f,
+                                                maxY = mainHeightPx - 6f,
+                                                bgColor = mCol,
+                                                scratch = scratch,
+                                                allowFallback = false,
+                                            )
+                                        } else {
+                                            drawCircle(mCol, radius = 3.5f * density.density, center = Offset(mx, my))
+                                        }
+                                    }
+                                }
+                            }
+                            for (lb in scriptOut.labels) {
+                                if (lb.x in firstVisibleIdx..lastVisibleIdx) {
+                                    drawPillAvoidOverlap(
+                                        text = lb.text.take(18),
+                                        centerX = barCenterX(lb.x),
+                                        preferredY = priceToY(lb.y).safeCoerceIn(10f, mainHeightPx - 10f),
+                                        dir = -1f,
+                                        plotWidth = plotW,
+                                        minY = 6f,
+                                        maxY = mainHeightPx - 6f,
+                                        bgColor = Color(lb.bgArgb),
+                                        scratch = scratch,
+                                        allowFallback = false,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (settings.showBollinger) {
@@ -1669,6 +1785,74 @@ fun ChartCanvas(
                         drawContext.canvas.nativeCanvas.drawRoundRect(plotW + 2f, curY - pillH * 0.5f, plotW + tagW, curY + pillH * 0.5f, 6f, 6f, badgeRectPaint)
                         val tp = scratch.rsiTagPaint.apply { color = contrastInkFor(col).toArgb(); textSize = labelFontPx }
                         drawContext.canvas.nativeCanvas.drawText(Formatters.formatVolume(curVal), lblX, curY + labelFontPx * 0.35f, tp)
+                    }
+                    else -> if (paneId.startsWith("pine:")) {
+                        val sid = paneId.removePrefix("pine:")
+                        val out = pinePaneOutputs.firstOrNull { it.scriptId == sid }
+                        if (out != null) {
+                            var lo = Double.POSITIVE_INFINITY
+                            var hi = Double.NEGATIVE_INFINITY
+                            out.hlines.forEach { hl ->
+                                if (hl.value.isFinite()) { lo = min(lo, hl.value); hi = max(hi, hl.value) }
+                            }
+                            for (plot in out.plots) {
+                                if (plot.forceOverlay) continue
+                                for (i in firstVisibleIdx..lastVisibleIdx) {
+                                    plot.values.getOrNull(i)?.let { v -> if (v.isFinite()) { lo = min(lo, v); hi = max(hi, v) } }
+                                }
+                                if (plot.style == "histogram" || plot.style == "columns") {
+                                    lo = min(lo, 0.0); hi = max(hi, 0.0)
+                                }
+                            }
+                            if (!lo.isFinite() || !hi.isFinite() || hi <= lo) { lo = 0.0; hi = 1.0 }
+                            val pad = (hi - lo) * 0.08
+                            val minB = lo - pad
+                            val maxB = hi + pad
+                            val span = (maxB - minB).coerceAtLeast(1e-12)
+                            fun toY(v: Double): Float = (pPlotBot - ((v - minB) / span).coerceIn(0.0, 1.0) * pSpanPx).toFloat()
+                            clipRect(left = 0f, top = pTop, right = plotW, bottom = pBot) {
+                                out.hlines.forEach { hl ->
+                                    val hy = toY(hl.value)
+                                    drawLine(Color(hl.colorArgb), Offset(0f, hy), Offset(plotW, hy), strokeWidth = hl.width.toFloat().coerceIn(1f, 3f), pathEffect = if (hl.dashed) dashEffect else null)
+                                }
+                                val barW = (barWidthPx * 0.58f).coerceAtLeast(1.2f)
+                                for (plot in out.plots) {
+                                    if (plot.forceOverlay) continue
+                                    val baseCol = Color(plot.colorArgb)
+                                    when (plot.style) {
+                                        "histogram", "columns" -> {
+                                            val y0 = toY(0.0)
+                                            for (i in firstVisibleIdx..lastVisibleIdx) {
+                                                val v = plot.values.getOrNull(i) ?: continue
+                                                val yv = toY(v)
+                                                val c = plot.colorsArgb.getOrNull(i)?.let { Color(it) } ?: baseCol
+                                                drawRect(c.copy(alpha = 0.72f), Offset(barCenterX(i) - barW * 0.5f, min(y0, yv)), Size(barW, abs(y0 - yv).coerceAtLeast(1f)))
+                                            }
+                                        }
+                                        "circles", "cross" -> {
+                                            for (i in firstVisibleIdx..lastVisibleIdx) {
+                                                val v = plot.values.getOrNull(i) ?: continue
+                                                val c = plot.colorsArgb.getOrNull(i)?.let { Color(it) } ?: baseCol
+                                                drawCircle(c, radius = (plot.lineWidth + 1f).coerceIn(2f, 4.5f), center = Offset(barCenterX(i), toY(v)))
+                                            }
+                                        }
+                                        else -> {
+                                            drawLineSeries(plot.values, baseCol, plot.lineWidth.toFloat().coerceIn(1.3f, 3.2f), firstVisibleIdx, lastVisibleIdx, scratch.linePath, ::barCenterX, ::toY)
+                                        }
+                                    }
+                                }
+                            }
+                            val primary = out.plots.firstOrNull { !it.forceOverlay }
+                            val curVal = primary?.values?.lastOrNull { it != null && it.isFinite() }
+                            if (primary != null && curVal != null) {
+                                val pCol = Color(primary.colorArgb)
+                                val curY = toY(curVal).safeCoerceIn(pTop + pillH * 0.5f + 2f, pBot - pillH * 0.5f - 2f)
+                                badgeRectPaint.color = pCol.toArgb()
+                                drawContext.canvas.nativeCanvas.drawRoundRect(plotW + 2f, curY - pillH * 0.5f, plotW + tagW, curY + pillH * 0.5f, 6f, 6f, badgeRectPaint)
+                                val tp = scratch.rsiTagPaint.apply { color = contrastInkFor(pCol).toArgb(); textSize = labelFontPx }
+                                drawContext.canvas.nativeCanvas.drawText(formatCompactOscillator(curVal), lblX, curY + labelFontPx * 0.35f, tp)
+                            }
+                        }
                     }
                 }
             }
@@ -2603,6 +2787,14 @@ fun ChartCanvas(
                                 maxLines = 1,
                             )
                         }
+                        pineOverlayOutputs.take(2).forEach { po ->
+                            Text(
+                                text = po.shortTitle.take(12),
+                                color = Color(po.plots.firstOrNull()?.colorArgb ?: 0xFFD4A373L),
+                                style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 if (!settings.collapseChartLegend && compareSeries != null) {
@@ -2713,6 +2905,19 @@ fun ChartCanvas(
                         val curO = analysis.indicators.obv.getOrNull(liveIdx) ?: analysis.indicators.obv.lastOrNull { it != null }
                         Text("OBV", color = chartTextSecondary, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
                         Text(if (curO != null) Formatters.formatVolume(curO) else "—", color = bullColor, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.SemiBold))
+                    }
+                    else -> if (paneId.startsWith("pine:")) {
+                        val sid = paneId.removePrefix("pine:")
+                        val out = pinePaneOutputs.firstOrNull { it.scriptId == sid }
+                        if (out != null) {
+                            Text(out.shortTitle.take(14), color = chartTextSecondary, style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp))
+                            out.plots.filter { !it.forceOverlay }.take(3).forEach { pl ->
+                                val lv = pl.values.getOrNull(liveIdx) ?: pl.values.lastOrNull { it != null }
+                                if (lv != null && lv.isFinite()) {
+                                    Text(formatCompactOscillator(lv), color = Color(pl.colorArgb), style = monoTabularStyle.copy(fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.SemiBold))
+                                }
+                            }
+                        }
                     }
                 }
             }

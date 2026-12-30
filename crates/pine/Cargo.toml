@@ -1,0 +1,16 @@
+[package]
+name = "degenview-pine"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+corpus = []
+
+[dependencies]
+degenview-market-core = { path = "../market-core" }
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
+thiserror = "2.0.21"

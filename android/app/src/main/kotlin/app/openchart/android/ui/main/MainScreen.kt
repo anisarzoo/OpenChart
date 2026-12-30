@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import app.openchart.android.data.ActivePineScript
 import app.openchart.android.data.AlertNotifier
 import app.openchart.android.data.AppTab
 import app.openchart.android.data.ChartDrawing
@@ -88,6 +89,7 @@ import app.openchart.android.data.IndicatorSettings
 import app.openchart.android.data.LinePattern
 import app.openchart.android.data.MagnetMode
 import app.openchart.android.data.PriceAlert
+import app.openchart.android.data.UserPineScript
 import app.openchart.android.ui.chart.ChartCanvas
 import app.openchart.android.ui.chart.ChartSnapshotter
 import app.openchart.android.ui.chart.Formatters
@@ -120,6 +122,8 @@ import app.openchart.android.ui.sheets.DrawingToolsSheet
 import app.openchart.android.ui.sheets.IndicatorsSheet
 import app.openchart.android.ui.sheets.MarketStatusSheet
 import app.openchart.android.ui.sheets.ObjectTreeSheet
+import app.openchart.android.ui.sheets.PineScriptEditorSheet
+import app.openchart.android.ui.sheets.PineScriptInputsSheet
 import app.openchart.android.ui.sheets.PriceAlertSheet
 import app.openchart.android.ui.sheets.SymbolSearchSheet
 import app.openchart.android.ui.sheets.TimeframePickerSheet
@@ -157,6 +161,9 @@ fun MainScreen(
     var showObjectTreeSheet by remember { mutableStateOf(false) }
     var editingDrawingId by remember { mutableStateOf<String?>(null) }
     var showIndicatorsSheet by remember { mutableStateOf(false) }
+    var showPineEditor by remember { mutableStateOf(false) }
+    var editingUserScript by remember { mutableStateOf<UserPineScript?>(null) }
+    var configuringPineScript by remember { mutableStateOf<ActivePineScript?>(null) }
     var showChartSettingsSheet by remember { mutableStateOf(false) }
     var showMarketStatusSheet by remember { mutableStateOf(false) }
     var alertDraft by remember { mutableStateOf<AlertDraft?>(null) }
@@ -690,7 +697,50 @@ fun MainScreen(
                 showSearchSheet = true
             },
             onClearCompare = viewModel::clearCompareMarket,
+            bundledPineScripts = state.bundledPineScripts,
+            userPineScripts = state.userPineScripts,
+            activePineScripts = state.activePineScripts,
+            pineOutputs = state.pineOutputs,
+            onToggleBundledScript = viewModel::toggleBundledPineScript,
+            onToggleUserScript = viewModel::toggleUserPineScript,
+            onOpenNewScript = {
+                editingUserScript = null
+                showPineEditor = true
+            },
+            onEditUserScript = { script ->
+                editingUserScript = script
+                showPineEditor = true
+            },
+            onConfigureActiveScript = { active ->
+                configuringPineScript = active
+            },
             onDismiss = { showIndicatorsSheet = false },
+        )
+    }
+
+    if (showPineEditor) {
+        PineScriptEditorSheet(
+            existing = editingUserScript,
+            onValidate = viewModel::validatePineScript,
+            onSave = { id, name, src, overlay ->
+                viewModel.saveUserPineScript(id, name, src, overlay, activateImmediately = true)
+            },
+            onDelete = viewModel::deleteUserPineScript,
+            onDismiss = {
+                showPineEditor = false
+                editingUserScript = null
+            },
+        )
+    }
+
+    configuringPineScript?.let { active ->
+        val inputs = state.pineOutputs[active.id]?.inputs.orEmpty()
+        PineScriptInputsSheet(
+            script = active,
+            inputs = inputs,
+            onApply = { json -> viewModel.updateActivePineInputs(active.id, json) },
+            onRemove = { viewModel.removeActivePineScript(active.id) },
+            onDismiss = { configuringPineScript = null },
         )
     }
 
@@ -1247,6 +1297,7 @@ private fun ChartTabView(
                                 onLoadOlderHistory = onLoadOlderHistory,
                                 compareSeries = state.compareSeries,
                                 onClearCompare = onClearCompare,
+                                pineOutputs = state.pineOutputs.values.toList(),
                                 externalCrosshairTimeMs = if (state.splitViewEnabled) state.syncedCrosshairTimeMs else null,
                                 onCrosshairTimeChanged = onSyncedCrosshairTime,
                                 onPaneFocused = { if (state.splitViewEnabled) onSelectSplitPane(1) },

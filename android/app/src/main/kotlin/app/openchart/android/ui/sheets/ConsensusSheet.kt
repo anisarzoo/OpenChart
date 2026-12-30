@@ -40,10 +40,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.openchart.android.data.ActivePineScript
+import app.openchart.android.data.BundledPineScript
 import app.openchart.android.data.CustomMaConfig
 import app.openchart.android.data.CustomMaType
 import app.openchart.android.data.IndicatorParams
 import app.openchart.android.data.IndicatorSettings
+import app.openchart.android.data.PineRunOutput
+import app.openchart.android.data.UserPineScript
 import app.openchart.android.ui.components.CloseIcon
 import app.openchart.android.ui.components.CompactToggle
 import app.openchart.android.ui.components.FlatIconTap
@@ -79,6 +83,7 @@ private val CATALOG_CATEGORIES = listOf(
     "ALL" to "All",
     "ACTIVE" to "Active",
     "FAV" to "Favorites",
+    "PINE" to "Scripts",
     "TREND" to "Trend",
     "MOMENTUM" to "Momentum",
     "VOLATILITY" to "Volatility",
@@ -107,6 +112,15 @@ fun IndicatorsSheet(
     compareSymbol: String? = null,
     onOpenCompare: () -> Unit = {},
     onClearCompare: () -> Unit = {},
+    bundledPineScripts: List<BundledPineScript> = emptyList(),
+    userPineScripts: List<UserPineScript> = emptyList(),
+    activePineScripts: List<ActivePineScript> = emptyList(),
+    pineOutputs: Map<String, PineRunOutput> = emptyMap(),
+    onToggleBundledScript: (BundledPineScript) -> Unit = {},
+    onToggleUserScript: (UserPineScript) -> Unit = {},
+    onOpenNewScript: () -> Unit = {},
+    onEditUserScript: (UserPineScript) -> Unit = {},
+    onConfigureActiveScript: (ActivePineScript) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -358,10 +372,11 @@ fun IndicatorsSheet(
         settings.showObv,
         settings.showConsensusSignals,
     ).count { it }
-    val totalActiveCount = singleActiveCount + settings.customMas.size
+    val totalActiveCount = singleActiveCount + settings.customMas.size + activePineScripts.size
 
     val trimmedQ = query.trim().lowercase()
     val filteredEntries = remember(catalog, trimmedQ, selectedCategory, settings) {
+        if (selectedCategory == "PINE") return@remember emptyList()
         catalog.filter { entry ->
             val catOk = when (selectedCategory) {
                 "ALL" -> true
@@ -374,6 +389,37 @@ fun IndicatorsSheet(
             entry.title.lowercase().contains(trimmedQ) ||
                 entry.subtitle.lowercase().contains(trimmedQ) ||
                 entry.keywords.contains(trimmedQ)
+        }
+    }
+
+    val filteredUserScripts = remember(userPineScripts, trimmedQ, selectedCategory, activePineScripts, settings.favoriteIndicators) {
+        userPineScripts.filter { s ->
+            val fullId = "user:${s.id}"
+            val catOk = when (selectedCategory) {
+                "ALL", "PINE" -> true
+                "ACTIVE" -> activePineScripts.any { it.id == fullId }
+                "FAV" -> fullId in settings.favoriteIndicators
+                else -> false
+            }
+            catOk && (trimmedQ.isEmpty() || s.name.lowercase().contains(trimmedQ) || s.source.lowercase().contains(trimmedQ))
+        }
+    }
+
+    val filteredBundledScripts = remember(bundledPineScripts, trimmedQ, selectedCategory, activePineScripts, settings.favoriteIndicators) {
+        bundledPineScripts.filter { s ->
+            val fullId = "builtin:${s.id}"
+            val catOk = when (selectedCategory) {
+                "ALL", "PINE" -> true
+                "ACTIVE" -> activePineScripts.any { it.id == fullId }
+                "FAV" -> fullId in settings.favoriteIndicators
+                else -> s.category == selectedCategory
+            }
+            catOk && (
+                trimmedQ.isEmpty() ||
+                    s.name.lowercase().contains(trimmedQ) ||
+                    s.summary.lowercase().contains(trimmedQ) ||
+                    s.aliases.any { it.lowercase().contains(trimmedQ) }
+                )
         }
     }
 
@@ -611,7 +657,110 @@ fun IndicatorsSheet(
                     HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
                 }
 
-                if (filteredEntries.isEmpty()) {
+                if (selectedCategory == "PINE" || (trimmedQ.isNotEmpty() && filteredUserScripts.isNotEmpty())) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "PINE SCRIPTS · MY SCRIPTS (${filteredUserScripts.size})",
+                            color = DvColors.TextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.7.sp,
+                        )
+                        FlatPillTap(
+                            onClick = {
+                                onDismiss()
+                                onOpenNewScript()
+                            },
+                            minHeight = 34.dp,
+                            backgroundColor = DvColors.BgElevated,
+                            pressedBackgroundColor = DvColors.BgHover,
+                            pillPaddingHorizontal = 10.dp,
+                            pillPaddingVertical = 5.dp,
+                        ) {
+                            Text(
+                                text = "+ New Script",
+                                color = DvColors.TextPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (filteredUserScripts.isEmpty() && selectedCategory == "PINE") {
+                        Text(
+                            text = "Paste or write any Pine v6 script to run it natively on your chart.",
+                            color = DvColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    } else {
+                        filteredUserScripts.forEachIndexed { idx, s ->
+                            val fullId = "user:${s.id}"
+                            val activeEntry = activePineScripts.firstOrNull { it.id == fullId }
+                            val runOut = pineOutputs[fullId]
+                            CatalogRow(
+                                title = s.name,
+                                subtitle = if (runOut != null && !runOut.ok) {
+                                    "Compile error · tap edit"
+                                } else {
+                                    "Custom Pine script"
+                                },
+                                isPane = !s.overlay,
+                                isFavorite = fullId in settings.favoriteIndicators,
+                                checked = activeEntry != null,
+                                isAddableMa = false,
+                                maInstanceCount = 0,
+                                onFavoriteClick = { toggleFavorite(fullId) },
+                                onGearClick = {
+                                    onDismiss()
+                                    if (activeEntry != null && runOut?.inputs?.isNotEmpty() == true) {
+                                        onConfigureActiveScript(activeEntry)
+                                    } else {
+                                        onEditUserScript(s)
+                                    }
+                                },
+                                onAddMa = null,
+                                onCheckedChange = { onToggleUserScript(s) },
+                            )
+                            if (idx < filteredUserScripts.lastIndex) {
+                                HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+                }
+
+                if (filteredBundledScripts.isNotEmpty() && (selectedCategory == "PINE" || selectedCategory == "FAV" || selectedCategory == "ACTIVE" || trimmedQ.isNotEmpty())) {
+                    SheetSectionLabel("BUNDLED PINE LIBRARY (${filteredBundledScripts.size})")
+                    filteredBundledScripts.forEachIndexed { idx, s ->
+                        val fullId = "builtin:${s.id}"
+                        val activeEntry = activePineScripts.firstOrNull { it.id == fullId }
+                        CatalogRow(
+                            title = s.name,
+                            subtitle = s.summary,
+                            isPane = !s.overlay,
+                            isFavorite = fullId in settings.favoriteIndicators,
+                            checked = activeEntry != null,
+                            isAddableMa = false,
+                            maInstanceCount = 0,
+                            onFavoriteClick = { toggleFavorite(fullId) },
+                            onGearClick = activeEntry?.let { ae -> { onDismiss(); onConfigureActiveScript(ae) } },
+                            onAddMa = null,
+                            onCheckedChange = { onToggleBundledScript(s) },
+                        )
+                        if (idx < filteredBundledScripts.lastIndex) {
+                            HorizontalDivider(color = DvColors.GridLine, thickness = 1.dp)
+                        }
+                    }
+                    HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
+                }
+
+                if (filteredEntries.isEmpty() && filteredUserScripts.isEmpty() && filteredBundledScripts.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -626,15 +775,16 @@ fun IndicatorsSheet(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = if (selectedCategory == "FAV") "Tap the star on any indicator to pin it here." else "Try searching EMA, BB, RSI, MACD, Ichimoku, or OBV.",
+                            text = if (selectedCategory == "FAV") "Go to All and tap the ☆ star on any indicator to pin it here." else "Try searching EMA, BB, RSI, MACD, Ichimoku, Aroon, or OBV.",
                             color = DvColors.TextSecondary,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
                         )
                     }
-                } else {
+                }
+                if (filteredEntries.isNotEmpty()) {
                     SheetSectionLabel(
-                        if (trimmedQ.isNotEmpty()) "RESULTS (${filteredEntries.size})" else "LIBRARY (${filteredEntries.size})",
+                        if (trimmedQ.isNotEmpty()) "BUILT-IN (${filteredEntries.size})" else "LIBRARY (${filteredEntries.size})",
                     )
                     filteredEntries.forEachIndexed { idx, entry ->
                         val isFav = entry.id in settings.favoriteIndicators

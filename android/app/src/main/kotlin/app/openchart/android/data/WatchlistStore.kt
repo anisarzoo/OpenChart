@@ -142,6 +142,82 @@ class WatchlistStore(context: Context) {
         prefs.edit().putString(KEY_RECENT_SEARCHES, arr.toString()).apply()
     }
 
+    fun loadUserPineScripts(): List<UserPineScript> {
+        val raw = prefs.getString(KEY_USER_PINE_SCRIPTS, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        UserPineScript(
+                            id = o.getString("id"),
+                            name = o.optString("name", "Untitled Script"),
+                            overlay = o.optBoolean("overlay", false),
+                            source = o.getString("source"),
+                            updatedAtMs = o.optLong("updatedAt", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveUserPineScripts(scripts: List<UserPineScript>) {
+        val arr = JSONArray()
+        scripts.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("name", s.name)
+                    put("overlay", s.overlay)
+                    put("source", s.source)
+                    put("updatedAt", s.updatedAtMs)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_USER_PINE_SCRIPTS, arr.toString()).apply()
+    }
+
+    fun loadActivePineScripts(): List<ActivePineScript> {
+        val raw = prefs.getString(KEY_ACTIVE_PINE_SCRIPTS, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        ActivePineScript(
+                            id = o.getString("id"),
+                            name = o.optString("name", "Script"),
+                            source = o.getString("source"),
+                            isBundled = o.optBoolean("isBundled", false),
+                            overlay = o.optBoolean("overlay", false),
+                            inputsJson = o.optString("inputsJson", "{}"),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveActivePineScripts(scripts: List<ActivePineScript>) {
+        val arr = JSONArray()
+        scripts.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("name", s.name)
+                    put("source", s.source)
+                    put("isBundled", s.isBundled)
+                    put("overlay", s.overlay)
+                    put("inputsJson", s.inputsJson)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_ACTIVE_PINE_SCRIPTS, arr.toString()).apply()
+    }
+
     fun loadIndicatorSettings(): IndicatorSettings {
         val typeName = prefs.getString("ind_chart_type", ChartType.CANDLES.name)
         val chartType = ChartType.entries.firstOrNull { it.name == typeName } ?: ChartType.CANDLES
@@ -708,6 +784,8 @@ class WatchlistStore(context: Context) {
         private const val KEY_SIGNAL_DEDUP = "signal_dedup_v1"
         private const val KEY_CUSTOM_TIMEFRAMES = "custom_timeframes_v1"
         private const val KEY_RECENT_SEARCHES = "recent_searches_v1"
+        private const val KEY_USER_PINE_SCRIPTS = "user_pine_scripts_v1"
+        private const val KEY_ACTIVE_PINE_SCRIPTS = "active_pine_scripts_v1"
         private const val MAX_CUSTOM_TIMEFRAMES = 12
         private const val MAX_RECENT_SEARCHES = 8
         private const val MAX_ALERT_HISTORY = 100

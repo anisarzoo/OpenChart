@@ -28,6 +28,18 @@ fn current_indicator_params() -> &'static Mutex<indicators::IndicatorParams> {
     PARAMS.get_or_init(|| Mutex::new(indicators::IndicatorParams::default()))
 }
 
+struct LastChartContext {
+    ticker: String,
+    ticker_id: String,
+    currency: String,
+    candles: Vec<Kline>,
+}
+
+fn last_chart_context() -> &'static Mutex<Option<LastChartContext>> {
+    static CTX: OnceLock<Mutex<Option<LastChartContext>>> = OnceLock::new();
+    CTX.get_or_init(|| Mutex::new(None))
+}
+
 struct SparklineCacheEntry {
     fetched_at: Instant,
     closes: Vec<f64>,
@@ -506,6 +518,12 @@ fn analyze_chart_internal(
     let quoted_in_units = source.quoted_in_units(&canonical);
 
     let mode = if start_stream {
+        *lock(last_chart_context()) = Some(LastChartContext {
+            ticker: canonical.clone(),
+            ticker_id: format!("{}:{}", source.watchlist_slug(), canonical),
+            currency: quote_asset.clone().unwrap_or_else(|| "USD".to_owned()),
+            candles: candles.clone(),
+        });
         StreamManager::global().start(
             source,
             canonical.clone(),
@@ -795,6 +813,9 @@ pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativePollLive
         }
         let params = lock(current_indicator_params()).clone();
         let bundle = indicators::compute_all_with_params(&candles, &params);
+        if let Some(ctx) = lock(last_chart_context()).as_mut() {
+            ctx.candles = candles.clone();
+        }
         ok_json(LivePollDto {
             changed: true,
             mode,
@@ -1281,6 +1302,58 @@ pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeStopWatc
     guard_jni(&mut env, |_| {
         streams::WatchlistStreamManager::global().stop();
         ok_json("stopped")
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeListBundledScripts(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jstring {
+    guard_jni(&mut env, |_| ok_json(degenview_pine::bundled::ALL))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeValidatePineScript(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    source: JString<'_>,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let src = read_str(env, &source);
+        ok_json(degenview_pine::validate_script(&src))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativeRunPineScript(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    source: JString<'_>,
+    inputs_json: JString<'_>,
+) -> jstring {
+    guard_jni(&mut env, |env| {
+        let src = read_str(env, &source);
+        let raw_inputs = read_str(env, &inputs_json);
+        let overrides: HashMap<String, serde_json::Value> = if raw_inputs.trim().is_empty() {
+            HashMap::new()
+        } else {
+            serde_json::from_str(&raw_inputs).unwrap_or_default()
+        };
+        let (ticker, ticker_id, currency, candles) = {
+            let guard = lock(last_chart_context());
+            match guard.as_ref() {
+                Some(ctx) if !ctx.candles.is_empty() => (
+                    ctx.ticker.clone(),
+                    ctx.ticker_id.clone(),
+                    ctx.currency.clone(),
+                    ctx.candles.clone(),
+                ),
+                _ => return err_json("Load a chart before running scripts."),
+            }
+        };
+        let res = degenview_pine::run_script(&src, &candles, &ticker, &ticker_id, &currency, &overrides);
+        ok_json(res)
     })
 }
 

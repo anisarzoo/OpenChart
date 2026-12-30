@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 degenview-market-core = { path = "../../crates/market-core" }
 degenview-market = { path = "../../crates/market" }
 degenview-chart-core = { path = "../../crates/chart-core" }
+degenview-pine = { path = "../../crates/pine" }
 
 jni = "0.21.1"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

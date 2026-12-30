@@ -76,6 +76,9 @@ object RustBridge {
     @JvmStatic private external fun nativeStartWatchlistStream(itemsJson: String): String
     @JvmStatic private external fun nativePollWatchlistStream(): String
     @JvmStatic private external fun nativeStopWatchlistStream(): String
+    @JvmStatic private external fun nativeListBundledScripts(): String
+    @JvmStatic private external fun nativeValidatePineScript(source: String): String
+    @JvmStatic private external fun nativeRunPineScript(source: String, inputsJson: String): String
 
     suspend fun initEngine(): Result<String> = withContext(Dispatchers.IO) {
         JsonParsers.unwrapData(nativeInit()) { it.toString() }
@@ -266,6 +269,28 @@ object RustBridge {
 
     suspend fun stopWatchlistStream(): Result<String> = withContext(Dispatchers.IO) {
         JsonParsers.unwrapData(nativeStopWatchlistStream()) { it.toString() }
+    }
+
+    suspend fun listBundledScripts(): Result<List<BundledPineScript>> = withContext(Dispatchers.IO) {
+        JsonParsers.unwrapData(nativeListBundledScripts()) {
+            PineParsers.parseBundledScripts(it as JSONArray)
+        }
+    }
+
+    suspend fun validatePineScript(source: String): Result<PineValidationResult> = withContext(Dispatchers.IO) {
+        JsonParsers.unwrapData(nativeValidatePineScript(source)) {
+            PineParsers.parseValidation(it as JSONObject)
+        }
+    }
+
+    suspend fun runPineScript(
+        scriptId: String,
+        source: String,
+        inputsJson: String = "{}",
+    ): Result<PineRunOutput> = withContext(Dispatchers.IO) {
+        JsonParsers.unwrapData(nativeRunPineScript(source, inputsJson)) {
+            PineParsers.parseRunOutput(scriptId, it as JSONObject)
+        }
     }
 }
 

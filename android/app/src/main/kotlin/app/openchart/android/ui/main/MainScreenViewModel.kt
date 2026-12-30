@@ -4,12 +4,14 @@ import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.openchart.android.data.ActivePineScript
 import app.openchart.android.data.AlertCheckWorker
 import app.openchart.android.data.AlertHistoryEntry
 import app.openchart.android.data.AlertNotifier
 import app.openchart.android.data.AppTab
 import app.openchart.android.data.AppThemeMode
 import app.openchart.android.data.BackupCodec
+import app.openchart.android.data.BundledPineScript
 import app.openchart.android.data.ChartAnalysis
 import app.openchart.android.data.ChartDrawing
 import app.openchart.android.data.ChartOpenTarget
@@ -25,6 +27,8 @@ import app.openchart.android.data.MarketDiskCache
 import app.openchart.android.data.NetworkMonitor
 import app.openchart.android.data.NotificationPrefs
 import app.openchart.android.data.OpenChartBackup
+import app.openchart.android.data.PineRunOutput
+import app.openchart.android.data.PineValidationResult
 import app.openchart.android.data.PriceAlert
 import app.openchart.android.data.PriceAlertEvaluator
 import app.openchart.android.data.RustBridge
@@ -33,6 +37,7 @@ import app.openchart.android.data.SignalAlertType
 import app.openchart.android.data.SignalNotificationEvaluator
 import app.openchart.android.data.TabBackStack
 import app.openchart.android.data.TimeframeParser
+import app.openchart.android.data.UserPineScript
 import app.openchart.android.data.WatchlistEntry
 import app.openchart.android.data.WatchlistList
 import app.openchart.android.data.WatchlistQuote
@@ -119,6 +124,10 @@ data class MainUiState(
     val secondaryResetCount: Int = 0,
     val activeSplitPane: Int = 1,
     val syncedCrosshairTimeMs: Long? = null,
+    val bundledPineScripts: List<BundledPineScript> = emptyList(),
+    val userPineScripts: List<UserPineScript> = emptyList(),
+    val activePineScripts: List<ActivePineScript> = emptyList(),
+    val pineOutputs: Map<String, PineRunOutput> = emptyMap(),
 ) {
     val activeMarketKey: String get() = "$sourceSlug:${symbol.uppercase()}"
     val canNavigateBack: Boolean
@@ -153,6 +162,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     private var watchlistQuoteLoopJob: Job? = null
     private var secondaryChartJob: Job? = null
     private var secondaryLiveJob: Job? = null
+    private var pineRunJob: Job? = null
     private var chartLoadSeq: Long = 0L
     private var secondaryLoadSeq: Long = 0L
     private var searchSeq: Long = 0L
@@ -174,6 +184,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val toolStyles = store.loadToolStyles()
         val customTimeframes = store.loadCustomTimeframes()
         val recentSearches = store.loadRecentSearches()
+        val userPineScripts = store.loadUserPineScripts()
+        val activePineScripts = store.loadActivePineScripts()
         val initialKey = "$savedSource:${savedSymbol.uppercase()}"
         val initialDrawings = store.loadDrawings(initialKey)
         val cachedQuotes = diskCache.loadQuotes()
@@ -190,6 +202,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 timeframe = savedTf,
                 customTimeframes = customTimeframes,
                 recentSearches = recentSearches,
+                userPineScripts = userPineScripts,
+                activePineScripts = activePineScripts,
                 analysis = cachedChart,
                 loading = cachedChart == null,
                 lists = lists,
@@ -232,6 +246,9 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             loadChart(savedSource, savedSymbol, savedTf)
+            RustBridge.listBundledScripts().onSuccess { list ->
+                _uiState.update { it.copy(bundledPineScripts = list) }
+            }
             refreshQuotes()
             startLivePolling()
             startWatchlistQuoteLoop()
@@ -1620,6 +1637,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.value.compareSeries?.let { cmp ->
                     setCompareMarket(cmp.sourceSlug, cmp.symbol)
                 }
+                rerunActivePineScripts()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -1688,6 +1706,9 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                         if (latestAnalysis != null) {
                             evaluateChartSignals(latestAnalysis)
                         }
+                        if (_uiState.value.activePineScripts.isNotEmpty()) {
+                            rerunActivePineScripts()
+                        }
                     }
                 }
             }
@@ -1702,6 +1723,152 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 if (_uiState.value.activeTab == AppTab.WATCHLIST) {
                     refreshQuotes(silent = true)
                 }
+            }
+        }
+    }
+
+    fun toggleBundledPineScript(script: BundledPineScript) {
+        val active = _uiState.value.activePineScripts
+        val fullId = "builtin:${script.id}"
+        val next = if (active.any { it.id == fullId }) {
+            active.filterNot { it.id == fullId }
+        } else {
+            active + ActivePineScript(
+                id = fullId,
+                name = script.name,
+                source = script.source,
+                isBundled = true,
+                overlay = script.overlay,
+            )
+        }
+        store.saveActivePineScripts(next)
+        _uiState.update { st ->
+            st.copy(
+                activePineScripts = next,
+                pineOutputs = st.pineOutputs.filterKeys { k -> next.any { it.id == k } },
+            )
+        }
+        rerunActivePineScripts()
+    }
+
+    fun toggleUserPineScript(script: UserPineScript) {
+        val active = _uiState.value.activePineScripts
+        val fullId = "user:${script.id}"
+        val next = if (active.any { it.id == fullId }) {
+            active.filterNot { it.id == fullId }
+        } else {
+            active + ActivePineScript(
+                id = fullId,
+                name = script.name,
+                source = script.source,
+                isBundled = false,
+                overlay = script.overlay,
+            )
+        }
+        store.saveActivePineScripts(next)
+        _uiState.update { st ->
+            st.copy(
+                activePineScripts = next,
+                pineOutputs = st.pineOutputs.filterKeys { k -> next.any { it.id == k } },
+            )
+        }
+        rerunActivePineScripts()
+    }
+
+    fun removeActivePineScript(scriptId: String) {
+        val next = _uiState.value.activePineScripts.filterNot { it.id == scriptId }
+        store.saveActivePineScripts(next)
+        _uiState.update { st ->
+            st.copy(
+                activePineScripts = next,
+                pineOutputs = st.pineOutputs.filterKeys { k -> next.any { it.id == k } },
+            )
+        }
+    }
+
+    fun updateActivePineInputs(scriptId: String, inputsJson: String) {
+        val next = _uiState.value.activePineScripts.map { s ->
+            if (s.id == scriptId) s.copy(inputsJson = inputsJson) else s
+        }
+        store.saveActivePineScripts(next)
+        _uiState.update { it.copy(activePineScripts = next) }
+        rerunActivePineScripts()
+    }
+
+    fun saveUserPineScript(
+        existingId: String?,
+        name: String,
+        source: String,
+        overlay: Boolean,
+        activateImmediately: Boolean = true,
+    ) {
+        val id = existingId ?: UUID.randomUUID().toString()
+        val script = UserPineScript(
+            id = id,
+            name = name.ifBlank { "Untitled Script" },
+            overlay = overlay,
+            source = source,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        val curUser = _uiState.value.userPineScripts
+        val nextUser = if (curUser.any { it.id == id }) {
+            curUser.map { if (it.id == id) script else it }
+        } else {
+            listOf(script) + curUser
+        }
+        store.saveUserPineScripts(nextUser)
+
+        val fullId = "user:$id"
+        val curActive = _uiState.value.activePineScripts
+        val nextActive = when {
+            curActive.any { it.id == fullId } -> curActive.map {
+                if (it.id == fullId) it.copy(name = script.name, source = script.source, overlay = script.overlay) else it
+            }
+            activateImmediately -> curActive + ActivePineScript(
+                id = fullId,
+                name = script.name,
+                source = script.source,
+                isBundled = false,
+                overlay = script.overlay,
+            )
+            else -> curActive
+        }
+        store.saveActivePineScripts(nextActive)
+        _uiState.update { it.copy(userPineScripts = nextUser, activePineScripts = nextActive) }
+        rerunActivePineScripts()
+    }
+
+    fun deleteUserPineScript(id: String) {
+        val nextUser = _uiState.value.userPineScripts.filterNot { it.id == id }
+        val fullId = "user:$id"
+        val nextActive = _uiState.value.activePineScripts.filterNot { it.id == fullId }
+        store.saveUserPineScripts(nextUser)
+        store.saveActivePineScripts(nextActive)
+        _uiState.update { st ->
+            st.copy(
+                userPineScripts = nextUser,
+                activePineScripts = nextActive,
+                pineOutputs = st.pineOutputs - fullId,
+            )
+        }
+    }
+
+    suspend fun validatePineScript(source: String): Result<PineValidationResult> =
+        RustBridge.validatePineScript(source)
+
+    fun rerunActivePineScripts() {
+        val scripts = _uiState.value.activePineScripts
+        if (scripts.isEmpty() || _uiState.value.analysis == null) return
+        pineRunJob?.cancel()
+        pineRunJob = viewModelScope.launch {
+            val nextOutputs = LinkedHashMap<String, PineRunOutput>(scripts.size)
+            for (s in scripts) {
+                RustBridge.runPineScript(s.id, s.source, s.inputsJson).onSuccess { out ->
+                    nextOutputs[s.id] = out
+                }
+            }
+            if (isActive) {
+                _uiState.update { it.copy(pineOutputs = nextOutputs) }
             }
         }
     }
