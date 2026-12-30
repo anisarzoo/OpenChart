@@ -1105,15 +1105,6 @@ private fun ChartTabView(
             HorizontalDivider(color = DvColors.Hairline, thickness = 1.dp)
         }
 
-        if (state.loading && analysis != null) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = DvColors.TextSecondary,
-                trackColor = DvColors.BgSurface,
-            )
-        }
         AnimatedVisibility(
             visible = !state.loading && state.error != null && analysis != null,
             enter = expandVertically(tween(200)) + fadeIn(tween(160)),
@@ -1304,6 +1295,16 @@ private fun ChartTabView(
                                 compact = state.splitViewEnabled,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            if (state.loading) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(2.dp),
+                                    color = DvColors.TextSecondary,
+                                    trackColor = Color.Transparent,
+                                )
+                            }
                         // Stack floating overlays cleanly so Replay bar & Selected Drawing bar never overlap
                         Column(
                             modifier = Modifier

@@ -127,6 +127,12 @@ struct LivePollDto {
     mode: &'static str,
     status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    source_slug: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    symbol: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeframe: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     candles: Option<Vec<CandleDto>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     indicators: Option<indicators::IndicatorBundle>,
@@ -792,21 +798,29 @@ pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativePollLive
     _class: JClass<'_>,
 ) -> jstring {
     guard_jni(&mut env, |_| {
-        let Some((_src, _sym, _tf, candles, mode, changed, status)) = StreamManager::global().poll()
+        let Some((src, sym, tf, candles, mode, changed, status)) = StreamManager::global().poll()
         else {
             return ok_json(LivePollDto {
                 changed: false,
                 mode: "idle",
                 status: "idle".to_owned(),
+                source_slug: None,
+                symbol: None,
+                timeframe: None,
                 candles: None,
                 indicators: None,
             });
         };
+        let src_slug = src.watchlist_slug();
+        let tf_label = tf.label();
         if !changed {
             return ok_json(LivePollDto {
                 changed: false,
                 mode,
                 status,
+                source_slug: Some(src_slug),
+                symbol: Some(sym),
+                timeframe: Some(tf_label),
                 candles: None,
                 indicators: None,
             });
@@ -820,6 +834,9 @@ pub extern "system" fn Java_app_openchart_android_data_RustBridge_nativePollLive
             changed: true,
             mode,
             status,
+            source_slug: Some(src_slug),
+            symbol: Some(sym),
+            timeframe: Some(tf_label),
             candles: Some(candles.iter().map(kline_to_dto).collect()),
             indicators: Some(bundle),
         })

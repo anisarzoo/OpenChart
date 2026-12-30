@@ -1588,20 +1588,23 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         val cached = diskCache.loadChart(sourceSlug, symbol, timeframe)
         exitReplay()
         _uiState.update {
+            // Keep existing candles visible when switching timeframe on the SAME market so the chart
+            // never unmounts to a black spinner flash; show the slim overlay progress bar instead.
+            val sameMarket = it.analysis != null &&
+                it.analysis.meta.sourceSlug.equals(sourceSlug, ignoreCase = true) &&
+                it.analysis.meta.symbol.equals(symbol, ignoreCase = true)
+            val keepAnalysis = cached ?: if (sameMarket) it.analysis else null
             it.copy(
                 sourceSlug = sourceSlug,
                 symbol = symbol,
                 timeframe = timeframe,
-                analysis = cached ?: it.analysis?.takeIf { a ->
-                    a.meta.sourceSlug.equals(sourceSlug, ignoreCase = true) &&
-                        a.meta.symbol.equals(symbol, ignoreCase = true) &&
-                        a.meta.timeframe == timeframe
-                },
+                analysis = keepAnalysis,
                 loading = cached == null,
                 error = null,
                 pendingPoints = emptyList(),
                 selectedDrawingId = null,
                 drawings = savedDrawings,
+                pineOutputs = if (cached != null && sameMarket && cached.meta.timeframe == it.analysis?.meta?.timeframe) it.pineOutputs else emptyMap(),
                 canUndoDrawing = drawingUndoStack.isNotEmpty(),
                 canRedoDrawing = drawingRedoStack.isNotEmpty(),
             )
@@ -1639,6 +1642,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 rerunActivePineScripts()
             }.onFailure { err ->
+                if (reqSeq != chartLoadSeq || !isActive) return@onFailure
                 _uiState.update {
                     it.copy(
                         loading = false,
@@ -1654,10 +1658,19 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         livePollJob = viewModelScope.launch {
             while (isActive) {
                 delay(TimeframeParser.pollIntervalMs(_uiState.value.timeframe))
+                if (_uiState.value.loading) continue
                 RustBridge.pollLive().onSuccess { poll ->
+                    var appliedChange = false
                     _uiState.update { state ->
+                        if (state.loading) return@update state
+                        // Drop stale ticks emitted by the previous timeframe/symbol stream while switching.
+                        val matchesActive = (poll.sourceSlug == null || poll.sourceSlug.equals(state.sourceSlug, ignoreCase = true)) &&
+                            (poll.symbol == null || poll.symbol.equals(state.symbol, ignoreCase = true)) &&
+                            (poll.timeframe == null || poll.timeframe == state.timeframe)
+                        if (!matchesActive) return@update state
                         val prev = state.analysis
                         if (poll.changed && prev != null && poll.candles != null && poll.indicators != null) {
+                            appliedChange = true
                             val latestPrice = poll.candles.lastOrNull()?.close
                             val sec = state.secondaryAnalysis
                             val updatedSec = if (
@@ -1696,7 +1709,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                             state
                         }
                     }
-                    if (poll.changed && poll.candles != null) {
+                    if (appliedChange && poll.candles != null) {
                         val latestAnalysis = _uiState.value.analysis
                         val meta = latestAnalysis?.meta
                         val price = poll.candles.lastOrNull()?.close

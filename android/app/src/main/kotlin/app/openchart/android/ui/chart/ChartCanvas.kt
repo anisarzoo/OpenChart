@@ -181,25 +181,28 @@ fun ChartCanvas(
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var legendWidthPx by remember { mutableFloatStateOf(0f) }
     var legendHeightPx by remember { mutableFloatStateOf(0f) }
-    var barWidthPx by remember { mutableFloatStateOf(defaultBarWidthPx) }
-    var rightMarginBars by remember { mutableFloatStateOf(4.5f) }
-    var yAutoScale by remember { mutableStateOf(true) }
-    var manualTopPrice by remember { mutableStateOf(0.0) }
-    var manualBottomPrice by remember { mutableStateOf(0.0) }
-    var yDragging by remember { mutableStateOf(false) }
-    var crosshairIndex by remember { mutableIntStateOf(-1) }
-    var crosshairPrice by remember { mutableStateOf<Double?>(null) }
-    var crosshairPinned by remember { mutableStateOf(false) }
-    var showCrosshairPlusMenu by remember { mutableStateOf(false) }
+    // Reset viewport/crosshair SYNCHRONOUSLY on the first frame of a new market or timeframe
+    // (eliminates the 1-frame snap when switching away from a panned/zoomed chart).
+    val viewportKey = "${analysis.meta.sourceSlug}:${analysis.meta.symbol}:${analysis.meta.timeframe}"
+    var barWidthPx by remember(viewportKey) { mutableFloatStateOf(defaultBarWidthPx) }
+    var rightMarginBars by remember(viewportKey) { mutableFloatStateOf(4.5f) }
+    var yAutoScale by remember(viewportKey) { mutableStateOf(true) }
+    var manualTopPrice by remember(viewportKey) { mutableStateOf(0.0) }
+    var manualBottomPrice by remember(viewportKey) { mutableStateOf(0.0) }
+    var yDragging by remember(viewportKey) { mutableStateOf(false) }
+    var crosshairIndex by remember(viewportKey) { mutableIntStateOf(-1) }
+    var crosshairPrice by remember(viewportKey) { mutableStateOf<Double?>(null) }
+    var crosshairPinned by remember(viewportKey) { mutableStateOf(false) }
+    var showCrosshairPlusMenu by remember(viewportKey) { mutableStateOf(false) }
     var draggingRsiFrac by remember { mutableStateOf<Float?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var liveDraftPoint by remember { mutableStateOf<ChartPoint?>(null) }
-    var liveDragAnchorStart by remember { mutableStateOf<ChartPoint?>(null) }
-    var liveSnapOffset by remember { mutableStateOf<Offset?>(null) }
-    var freehandStroke by remember { mutableStateOf<List<ChartPoint>>(emptyList()) }
-    var measurePoints by remember { mutableStateOf<Pair<ChartPoint, ChartPoint>?>(null) }
-    var liveDragAlertId by remember { mutableStateOf<String?>(null) }
-    var liveDragAlertPrice by remember { mutableStateOf<Double?>(null) }
+    var liveDraftPoint by remember(viewportKey) { mutableStateOf<ChartPoint?>(null) }
+    var liveDragAnchorStart by remember(viewportKey) { mutableStateOf<ChartPoint?>(null) }
+    var liveSnapOffset by remember(viewportKey) { mutableStateOf<Offset?>(null) }
+    var freehandStroke by remember(viewportKey) { mutableStateOf<List<ChartPoint>>(emptyList()) }
+    var measurePoints by remember(viewportKey) { mutableStateOf<Pair<ChartPoint, ChartPoint>?>(null) }
+    var liveDragAlertId by remember(viewportKey) { mutableStateOf<String?>(null) }
+    var liveDragAlertPrice by remember(viewportKey) { mutableStateOf<Double?>(null) }
 
     fun cancelFling() {
         flingJob?.cancel()
@@ -213,27 +216,10 @@ fun ChartCanvas(
         }
     }
 
-    // Reset viewport and transient draft state cleanly on market/timeframe switch
     val curOnCrosshairTimeChanged by rememberUpdatedState(onCrosshairTimeChanged)
 
-    LaunchedEffect(analysis.meta.sourceSlug, analysis.meta.symbol, analysis.meta.timeframe) {
+    LaunchedEffect(viewportKey) {
         cancelFling()
-        rightMarginBars = 4.5f
-        barWidthPx = defaultBarWidthPx
-        yAutoScale = true
-        manualTopPrice = 0.0
-        manualBottomPrice = 0.0
-        crosshairIndex = -1
-        crosshairPrice = null
-        crosshairPinned = false
-        showCrosshairPlusMenu = false
-        liveDraftPoint = null
-        liveDragAnchorStart = null
-        liveSnapOffset = null
-        freehandStroke = emptyList()
-        measurePoints = null
-        liveDragAlertId = null
-        liveDragAlertPrice = null
     }
 
     LaunchedEffect(activeTool) {
@@ -1963,7 +1949,7 @@ fun ChartCanvas(
                 .align(Alignment.TopStart)
                 .width(plotW_dp)
                 .height(totalPlotH_dp)
-                .pointerInput(Unit) {
+                .pointerInput(viewportKey) {
                     val touchSlop = viewConfiguration.touchSlop
                     val dragCommitDistPx = with(density) { 18.dp.toPx() }
                     val handleRadiusPx = with(density) { 28.dp.toPx() }
@@ -2453,7 +2439,7 @@ fun ChartCanvas(
                 .align(Alignment.TopEnd)
                 .width(axisRightDp)
                 .height(mainH_dp)
-                .pointerInput(Unit) {
+                .pointerInput(viewportKey) {
                     detectVerticalDragGestures(
                         onDragStart = { yDragging = true },
                         onDragEnd = { yDragging = false },
@@ -2464,7 +2450,7 @@ fun ChartCanvas(
                         },
                     )
                 }
-                .pointerInput(Unit) {
+                .pointerInput(viewportKey) {
                     detectTapGestures(
                         onDoubleTap = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2482,7 +2468,7 @@ fun ChartCanvas(
                 .align(Alignment.BottomStart)
                 .width(plotW_dp)
                 .height(timeAxisDp)
-                .pointerInput(Unit) {
+                .pointerInput(viewportKey) {
                     detectHorizontalDragGestures { change, dragAmount ->
                         change.consume()
                         cancelFling()
@@ -2490,7 +2476,7 @@ fun ChartCanvas(
                         zoomBarsAround(zoomFactor, curPlotWidthPx)
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(viewportKey) {
                     detectTapGestures(
                         onDoubleTap = {
                             cancelFling()

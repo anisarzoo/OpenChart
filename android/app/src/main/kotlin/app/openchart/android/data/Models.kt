@@ -425,6 +425,9 @@ data class LivePollResult(
     val status: String,
     val candles: List<Candle>?,
     val indicators: IndicatorBundle?,
+    val sourceSlug: String? = null,
+    val symbol: String? = null,
+    val timeframe: String? = null,
 )
 
 @Immutable

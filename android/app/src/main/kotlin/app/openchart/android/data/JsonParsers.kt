@@ -84,6 +84,9 @@ internal object JsonParsers {
             status = o.optString("status", "idle"),
             candles = if (changed && !o.isNull("candles")) parseCandles(o.getJSONArray("candles")) else null,
             indicators = if (changed && !o.isNull("indicators")) parseIndicators(o.getJSONObject("indicators")) else null,
+            sourceSlug = o.optNullableString("source_slug"),
+            symbol = o.optNullableString("symbol"),
+            timeframe = o.optNullableString("timeframe"),
         )
     }
 
